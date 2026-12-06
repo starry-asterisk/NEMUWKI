@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex, nofollow">
+    <title>네무위키 자동 로그인 테스트</title>
+    <style>
+        :root { color-scheme: light dark; }
+        body { margin: 0; font: 1rem/1.65 system-ui, sans-serif; }
+        main { max-width: 36rem; margin: 12vh auto 0; padding: 1.5rem; }
+        h1 { margin: 0 0 1rem; font-size: 1.75rem; }
+        .result { margin: 1.5rem 0; padding: 1rem; border: 1px solid GrayText; border-radius: .5rem; }
+        .result p { margin: 0; }
+        #status { font-weight: 700; }
+        #detail { overflow-wrap: anywhere; }
+    </style>
+</head>
+<body>
+    <main>
+        <h1>자동 로그인 테스트</h1>
+        <p>네무위키에 로그인한 브라우저에서 이 페이지를 열어 기존 세션이 복원되는지 확인합니다.</p>
+        <div class="result" role="status" aria-live="polite">
+            <p id="status">기존 로그인 확인 중…</p>
+            <p id="detail">확인 주소 <code id="origin"></code></p>
+        </div>
+        <noscript>이 테스트를 실행하려면 JavaScript가 필요합니다.</noscript>
+        <p><a href="https://www.nemuwiki.com/">네무위키로 돌아가기</a></p>
+    </main>
+    <script type="module">
+        const status = document.getElementById('status');
+        document.getElementById('origin').textContent = location.origin;
+
+        function report(state, message) {
+            status.dataset.state = state;
+            status.textContent = message;
+        }
+
+        const timeout = setTimeout(() => {
+            report('timeout', '응답이 지연되고 있습니다. 연결을 확인해 주세요.');
+        }, 15000);
+
+        try {
+            await import('/js/firebase.js?_v=2.5.3');
+            window.firebase.auth.check(
+                () => {
+                    clearTimeout(timeout);
+                    report('restored', '기존 로그인 세션을 복원했습니다.');
+                },
+                () => {
+                    clearTimeout(timeout);
+                    report('signed-out', '이 주소에 저장된 로그인 세션이 없습니다.');
+                }
+            );
+        } catch {
+            clearTimeout(timeout);
+            report('unavailable', '인증 모듈을 불러오지 못했습니다.');
+        }
+    </script>
+</body>
+</html>
