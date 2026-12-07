@@ -1,8 +1,8 @@
-import { apiSettings } from './api-settings.js?_v=6';
+import { apiSettings } from './api-settings.js?_v=hosted1';
 
 const supabase = {
-    origin: 'https://xnbsnrqffaseonxzwwfv.supabase.co',
-    key: 'sb_publishable_5aobo11kq_KW6h3S3NqNvw_c7yngIIf'
+    origin: apiSettings.supabaseOrigin,
+    key: apiSettings.supabaseKey
 };
 
 export const localHost = ['127.0.0.1', 'localhost', '[::1]'].includes(globalThis.location?.hostname);

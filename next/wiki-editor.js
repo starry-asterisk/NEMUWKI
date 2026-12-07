@@ -1,4 +1,4 @@
-import {apiSettings} from './api-settings.js?_v=6';
+import {HostedWikiClient} from '/js/wiki-backend.js?_v=hosted1';
 import {element, route} from './document-view.js?_v=6';
 
 const blockLabels = {
@@ -47,6 +47,7 @@ function surroundSelection(input, prefix, suffix, placeholder) {
 export class WikiEditor {
     constructor(renderer, onSaved) {
         this.renderer = renderer;
+        this.hosted = new HostedWikiClient(() => this.user);
         this.onSaved = onSaved;
         this.dialog = get('post-editor');
         this.form = get('post-form');
@@ -74,9 +75,11 @@ export class WikiEditor {
     }
 
     async request(path, method = 'GET', body, user = this.user) {
+        if (!['127.0.0.1', 'localhost'].includes(location.hostname)) {
+            return this.hosted.request('editor/' + path,{method,body,user});
+        }
         const token = user ? await user.getIdToken() : null;
-        const origin = ['127.0.0.1', 'localhost'].includes(location.hostname) ? location.origin : apiSettings.primaryOrigin;
-        const response = await fetch(new URL('/next/api/editor/' + path, origin), {
+        const response = await fetch(new URL('/next/api/editor/' + path, location.origin), {
             method, credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(12000),
             headers: {...(token && {Authorization: 'Bearer ' + token}), ...(body && {'Content-Type': 'application/json'})},
             ...(body && {body: JSON.stringify(body)})
@@ -89,7 +92,7 @@ export class WikiEditor {
         this.user = user;
         this.session = null;
         this.refreshButtons();
-        if (!user || apiSettings.mode !== 'primary-with-fallback') return;
+        if (!user) return;
         try {
             const availability = await this.request('status', 'GET', undefined, null);
             if (!availability.enabled || availability.documentActions !== 2 || this.user !== user) return;

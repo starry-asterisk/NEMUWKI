@@ -1057,30 +1057,19 @@ async function editMessage(message) {
         return;
     }
 
-    updateMessageInFirestore(message.id, newText);
+    updateStoredMessage(message.id, newText);
 }
 
-async function updateMessageInFirestore(messageId, newText) {
+async function updateStoredMessage(messageId, newText) {
     try {
         if (!(isCreator() || isNarrator())) {
             await Notify.alert('메시지를 수정할 권한이 없습니다');
             return;
         }
-        const messages = currentRoom.messages || [];
-        const messageIndex = messages.findIndex(m => m.id === messageId);
-
-        if (messageIndex !== -1) {
-            messages[messageIndex].text = newText;
-            messages[messageIndex].edited = true;
-            messages[messageIndex].editedAt = firebase.Timestamp.fromDate(new Date());
-
-            await window.chatFb.updateRoom(currentRoom.id, {
-                messages: messages
-            });
-            toAllNarrators(conn => rtcFn.send.messageUpdateOne(conn, messages[messageIndex], currentRoom.id), currentRoom);
-            rtcFn.receive.edit_message(null, { roomId: currentRoom.id, message: messages[messageIndex] });
-            await Notify.alert('메시지가 수정되었습니다');
-        }
+        const updated = await window.chatFb.editMessage(currentRoom.id,messageId,newText);
+        toAllNarrators(conn => rtcFn.send.messageUpdateOne(conn, updated, currentRoom.id), currentRoom);
+        rtcFn.receive.edit_message(null, {roomId:currentRoom.id,message:updated});
+        await Notify.alert('메시지가 수정되었습니다');
     } catch (error) {
         console.error('메시지 수정 실패:', error);
         await Notify.alert('메시지 수정에 실패했습니다');
@@ -1100,18 +1089,13 @@ async function deleteMessage(message, messageDiv) {
             await Notify.alert('메시지를 삭제할 권한이 없습니다');
             return;
         }
-        deleteMessageFromFirestore(message.id);
+        deleteStoredMessage(message.id);
     }
 }
 
-async function deleteMessageFromFirestore(messageId) {
+async function deleteStoredMessage(messageId) {
     try {
-        const messages = currentRoom.messages || [];
-        const filteredMessages = messages.filter(m => m.id !== messageId);
-
-        await window.chatFb.updateRoom(currentRoom.id, {
-            messages: filteredMessages
-        });
+        await window.chatFb.deleteMessage(currentRoom.id,messageId);
         toAllNarrators(conn => rtcFn.send.messageDeleteOne(conn, messageId, currentRoom.id), currentRoom);
         rtcFn.receive.delete_message(null, { roomId: currentRoom.id, messageId: messageId });
         await Notify.alert('메시지가 삭제되었습니다');

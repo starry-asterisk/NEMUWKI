@@ -1,53 +1,15 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-import { initializeFirestore, collection, setDoc, addDoc, getDocs, getDoc, doc, Timestamp, query, orderBy, getCountFromServer, startAfter, limit, deleteDoc, updateDoc, where, onSnapshot, deleteField, arrayRemove, arrayUnion } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
-import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+import '/js/firebase.js?_v=hosted1';
+import {WikiTimestamp} from '/js/wiki-backend.js?_v=hosted1';
+import {makeChatBackend} from './chat-firebase.js?_v=hosted1';
 
-const firebaseConfig = {
-    apiKey: "AIzaSyBm2NkGGMEo_TN0u7VRgNhZmTvflJlfOzY",
-    authDomain: "nemuwiki-f3a72.firebaseapp.com",
-    projectId: "nemuwiki-f3a72",
-    storageBucket: "nemuwiki-f3a72.appspot.com",
-    messagingSenderId: "125964020971",
-    appId: "1:125964020971:web:63803427ae9165e43e22ae",
-    measurementId: "G-PCFNLEDQ00"
-};
+const fb = window.firebase;
+const add = (...values) => ({method:'add',values});
+const remove = (...values) => ({method:'remove',values});
+Object.assign(fb,{Timestamp:WikiTimestamp,arrayUnion:add,arrayRemove:remove});
+window.chatFb = makeChatBackend(fb);
 
-const fb_app = initializeApp(firebaseConfig);
-const db = initializeFirestore(fb_app, {  });
-const auth = getAuth();
-
-window.firebase = {
-    db,
-    auth,
-    collection,
-    addDoc,
-    getDocs,
-    getDoc,
-    doc,
-    Timestamp,
-    query,
-    orderBy,
-    limit,
-    where,
-    deleteDoc,
-    updateDoc,
-    arrayRemove,
-    arrayUnion,
-    listen: onSnapshot,
-    deleteField,
-    startAfter,
-    getCountFromServer,
-    setDoc,
-    onAuthStateChanged
-};
-
-onAuthStateChanged(auth, (user) => {
+function setUser(user) {
     currentUser = user;
-    if (user) {
-        console.log("사용자 로그인됨:", user.email);
-        window.dispatchEvent(new Event('userLoggedIn'));
-    } else {
-        console.log("사용자 로그아웃됨");
-        window.dispatchEvent(new Event('userLoggedOut'));
-    }
-});
+    window.dispatchEvent(new Event(user ? 'userLoggedIn' : 'userLoggedOut'));
+}
+fb.auth.check(setUser, () => setUser(null));
