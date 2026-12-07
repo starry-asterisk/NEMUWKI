@@ -18,7 +18,7 @@ export class HostedWikiClient {
         const response = await fetch(apiSettings.supabaseOrigin + '/functions/v1/wiki/api/' + path, {
             method, cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(18000),
             headers:{apikey:apiSettings.supabaseKey,
-                ...(token && {Authorization:'Bearer ' + token}),
+                ...(token && {'X-Firebase-Authorization':'Bearer ' + token}),
                 ...(body !== undefined && {'Content-Type':'application/json'})},
             ...(body !== undefined && {body:JSON.stringify(body)})
         });
