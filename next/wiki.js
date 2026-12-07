@@ -1,178 +1,323 @@
-import { localHost, WikiApi } from './wiki-api.js?_v=2';
-import { WikiDocumentView } from './document-view.js';
-import { WikiEditor } from './wiki-editor.js';
+import {WikiApi} from './wiki-api.js?_v=4';
+import {DocumentView, element, image, route} from './document-view.js?_v=4';
+import {WikiEditor} from './wiki-editor.js?_v=4';
 
 const guideId = 'QFFrhNhkjXqDGnKXdiC8';
+const noticeId = 'ec3eLRr3DIkwnTCsezqC';
+const dateFormat = new Intl.DateTimeFormat('ko-KR', {dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Seoul'});
+const get = id => document.getElementById(id);
 
-class NextWiki {
+function link(text, href, className = '') {
+    const node = element('a', className, text);
+    node.href = href;
+    return node;
+}
+
+function paragraph(text) {
+    return element('p', '', text);
+}
+
+class NemuWiki {
     constructor(api, renderer) {
         this.api = api;
         this.renderer = renderer;
-        this.editor = new WikiEditor(renderer, id => {
-            history.pushState(null, '', '?post=' + encodeURIComponent(id));
-            this.loadPost(id);
-            this.loadList(0);
+        this.recent = this.readRecent();
+        this.zoom = 100;
+        this.editor = new WikiEditor(renderer, (id, action) => {
+            this.go(id ? {post: id} : {});
+            this.message(action === 'delete' ? '문서를 삭제했습니다.' : '문서를 저장했습니다.');
+            this.editor.refreshOwned();
         });
-        this.view = Object.fromEntries([
-            'search', 'query', 'list-status', 'documents', 'previous', 'next-page',
-            'document', 'title', 'category', 'metadata', 'content', 'document-links',
-            'legacy-post', 'copy-link', 'account', 'session'
-        ].map(id => [id, document.getElementById(id)]));
-        this.query = '';
-        this.offset = 0;
-        this.nextOffset = null;
-        this.currentId = null;
-        this.view.search.addEventListener('submit', event => {
-            event.preventDefault();
-            this.query = this.view.query.value.trim();
-            this.loadList(0);
-        });
-        this.view.previous.addEventListener('click', () => this.loadList(Math.max(0, this.offset - 25)));
-        this.view['next-page'].addEventListener('click', () => this.loadList(this.nextOffset));
-        this.view.documents.addEventListener('click', event => {
-            const anchor = event.target.closest('a[data-id]');
-            if (!anchor || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-            event.preventDefault();
-            history.pushState(null, '', anchor.href);
-            this.loadPost(anchor.dataset.id);
-        });
-        window.addEventListener('popstate', () => this.loadPost(this.currentAddressId()));
     }
 
-    currentAddressId() {
-        return new URLSearchParams(location.search).get('post') || guideId;
-    }
-
-    async start() {
+    start() {
+        get('search-form').addEventListener('submit', event => {
+            event.preventDefault();
+            this.go({keyword: get('search').value.trim()});
+        });
+        get('random-post').addEventListener('click', event => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            this.go({post: 'random'});
+        });
+        get('search-shortcut').addEventListener('click', event => {
+            event.preventDefault();
+            get('search').focus();
+        });
+        get('toggle-aside').addEventListener('click', () => {
+            const folded = get('aside').classList.toggle('fold');
+            get('toggle-aside').setAttribute('aria-expanded', String(!folded));
+        });
+        get('zoom-in').addEventListener('click', () => this.setZoom(this.zoom + 10));
+        get('zoom-out').addEventListener('click', () => this.setZoom(this.zoom - 10));
+        get('share-post').addEventListener('click', () => this.share());
+        window.addEventListener('popstate', () => this.render());
+        this.renderRecent();
+        this.render();
         this.restoreSession();
-        await Promise.all([this.loadPost(this.currentAddressId()), this.loadList(0)]);
     }
 
     async restoreSession() {
-        if (localHost) {
-            this.view.session.textContent = '로컬 API';
-            return;
-        }
+        if (['127.0.0.1', 'localhost'].includes(location.hostname)) return;
         try {
             await import('/js/firebase.js?_v=2.5.3');
-            window.firebase.auth.check(
-                user => {
-                    this.view.session.textContent = '로그인됨';
-                    this.view.account.href = '/profile';
-                    this.view.account.textContent = '내 프로필';
-                    this.view.account.hidden = false;
-                    this.editor.setUser(user);
-                },
-                () => {
-                    this.view.account.href = '/login?' + new URLSearchParams({ callbackUrl: location.pathname + location.search });
-                    this.view.account.textContent = '로그인';
-                    this.view.account.hidden = false;
-                    this.view.session.textContent = '';
-                    this.editor.setUser(null);
-                }
-            );
+            window.firebase.auth.check(user => {
+                this.setAccount(true);
+                this.editor.setUser(user);
+            }, () => {
+                this.setAccount(false);
+                this.editor.setUser(null);
+            });
         } catch {
-            this.view.session.textContent = '로그인 상태를 확인하지 못했습니다.';
+            this.setAccount(false);
         }
     }
 
-    async loadList(offset) {
-        if (offset === null) return [];
-        this.pendingList?.abort();
-        const pending = new AbortController();
-        this.pendingList = pending;
-        this.view['list-status'].textContent = '문서 목록을 불러오는 중입니다.';
-        this.view.previous.disabled = true;
-        this.view['next-page'].disabled = true;
-        try {
-            const { posts, nextOffset } = await this.api.list(this.query, offset, pending.signal);
-            if (pending.signal.aborted) return [];
-            this.offset = offset;
-            this.nextOffset = nextOffset;
-            this.view.previous.disabled = offset === 0;
-            this.view['next-page'].disabled = nextOffset === null;
-            this.view['list-status'].textContent = posts.length
-                ? '공개 문서 ' + (offset + 1) + '–' + (offset + posts.length)
-                : '일치하는 공개 문서가 없습니다.';
-            this.view.documents.replaceChildren(...posts.map(post => {
-                const item = document.createElement('li');
-                const anchor = document.createElement('a');
-                anchor.href = '?post=' + encodeURIComponent(post.id);
-                anchor.dataset.id = post.id;
-                anchor.textContent = this.renderer.plain(post.title) || post.id;
-                item.append(anchor);
-                return item;
-            }));
-            this.markSelected();
-            return posts;
-        } catch (error) {
-            if (!pending.signal.aborted) {
-                console.warn('Wiki document list could not be loaded.', error);
-                this.view.documents.replaceChildren();
-                this.view['list-status'].textContent = '문서 API에 연결하지 못했습니다.';
-            }
-            return [];
-        }
+    setAccount(signedIn = this.signedIn) {
+        this.signedIn = signedIn;
+        const account = get('account');
+        const label = signedIn ? '내 프로필' : '로그인';
+        account.className = 'text account-link';
+        account.href = signedIn ? '/profile' : '/login?' + new URLSearchParams({callbackUrl: location.pathname + location.search});
+        account.title = label;
+        account.textContent = label;
+        account.setAttribute('aria-label', label);
     }
 
-    async loadPost(id) {
-        this.pendingPost?.abort();
-        if (!id) return;
-        const pending = new AbortController();
-        this.pendingPost = pending;
-        this.view.document.setAttribute('aria-busy', 'true');
-        this.view.title.textContent = '문서를 불러오는 중입니다.';
-        this.view.category.textContent = '';
-        this.view.metadata.textContent = '';
-        this.view.content.replaceChildren();
-        this.view['document-links'].hidden = true;
+    message(text) {
+        get('message').textContent = text;
+        get('message').hidden = !text;
+    }
+
+    go(params) {
+        history.pushState(null, '', route(params));
+        this.render();
+    }
+
+    async render() {
+        this.navigation?.abort();
+        this.navigation = new AbortController();
+        const {signal} = this.navigation;
+        const params = new URLSearchParams(location.search);
+        const id = params.get('post');
+        const keyword = params.get('keyword')?.trim() ?? '';
+        const field = params.get('field') ?? '';
+        const numericOffset = Number(params.get('offset') ?? '0');
+        const offset = Number.isSafeInteger(numericOffset) && numericOffset > 0 && numericOffset <= 2147483647 ? numericOffset : 0;
+        this.message('');
+        this.setAccount();
         this.editor.setDocument(null);
+        get('section').scrollTop = 0;
+        get('search').value = keyword;
+        get('metadata').replaceChildren();
+        get('content').replaceChildren();
+        get('article').setAttribute('aria-busy', 'true');
         try {
-            const post = await this.api.read(id, pending.signal);
-            if (pending.signal.aborted) return;
-            if (!post) {
-                this.view.title.textContent = '공개 문서를 찾을 수 없습니다';
-                this.currentId = null;
-                this.markSelected();
-                return;
+            if (id === 'random') {
+                const posts = await this.allPosts(signal);
+                if (!posts.length) throw new Error('No public documents');
+                const sample = posts[Math.floor(Math.random() * posts.length)];
+                history.replaceState(null, '', route({post: sample.id}));
+                await this.post(sample.id, signal);
+            } else if (id) {
+                await this.post(id, signal);
+            } else if (keyword) {
+                await this.search(keyword, field, offset, signal);
+            } else {
+                await this.home(signal);
             }
-            const title = this.renderer.plain(post.title) || post.id;
-            const date = Number.isFinite(post.timestamp?.seconds) ? new Intl.DateTimeFormat('ko-KR', {
-                dateStyle: 'medium', timeZone: 'Asia/Seoul'
-            }).format(post.timestamp.seconds * 1000) : '';
-            this.currentId = post.id;
-            this.markSelected();
-            this.view.title.textContent = title;
-            document.title = title + ' · 네무위키';
-            this.view.category.textContent = [...new Set([post.category, post.board_name].filter(Boolean))].join(' › ');
-            this.view.metadata.textContent = date;
-            this.renderer.render(post.contents, this.view.content);
-            this.editor.setDocument(post);
-            this.view['legacy-post'].href = 'https://www.nemuwiki.com/?post=' + encodeURIComponent(post.id);
-            this.view['copy-link'].href = '?post=' + encodeURIComponent(post.id);
-            this.view['document-links'].hidden = false;
-        } catch (error) {
-            if (!pending.signal.aborted) {
-                console.warn('Wiki document could not be loaded.', error);
-                this.view.title.textContent = '문서 API에 연결하지 못했습니다';
-            }
+        } catch {
+            if (!signal.aborted) this.message('문서를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
         } finally {
-            if (!pending.signal.aborted) this.view.document.setAttribute('aria-busy', 'false');
+            if (!signal.aborted) get('article').setAttribute('aria-busy', 'false');
         }
     }
 
-    markSelected() {
-        for (const link of this.view.documents.querySelectorAll('a[data-id]')) {
-            if (link.dataset.id === this.currentId) link.setAttribute('aria-current', 'page');
-            else link.removeAttribute('aria-current');
+    async allPosts(signal) {
+        const posts = [];
+        let offset = 0;
+        do {
+            const page = await this.api.list('', offset, signal);
+            posts.push(...page.posts);
+            if (page.nextOffset !== null && page.nextOffset <= offset) throw new Error('Invalid pagination');
+            offset = page.nextOffset;
+        } while (offset !== null && posts.length < 2500);
+        return posts;
+    }
+
+    setTitle(title) {
+        get('title').textContent = title;
+        document.title = title + ' · 네무위키';
+    }
+
+    setDate(value) {
+        const stamp = new Date(value);
+        if (!Number.isFinite(stamp.getTime())) return;
+        const time = element('time', '', dateFormat.format(stamp));
+        time.dateTime = stamp.toISOString();
+        get('metadata').append(time);
+    }
+
+    filtered(title, field) {
+        return link(title, route({keyword: title, field}), 'tag');
+    }
+
+    displayTitle(post) {
+        return this.renderer.plain(post.title).trim() || post.id;
+    }
+
+    async post(id, signal) {
+        this.setTitle('문서를 불러오는 중입니다.');
+        const post = await this.api.read(id, signal);
+        if (signal.aborted) return;
+        if (!post) {
+            this.setTitle('문서를 찾을 수 없습니다.');
+            return;
+        }
+        const title = this.displayTitle(post);
+        this.setTitle(title);
+        get('content').append(this.renderer.render(post.contents));
+        this.setDate(Number(post.timestamp?.seconds) * 1000);
+        if (post.category) get('metadata').append(this.filtered(post.category, 'category'));
+        const boards = Array.isArray(post.board_name_arr) ? post.board_name_arr : [post.board_name];
+        for (const board of new Set(boards.filter(value => typeof value === 'string' && value))) {
+            get('metadata').append(this.filtered(board, 'board_name_arr'));
+        }
+        if (typeof post.author === 'string' && post.author) {
+            get('metadata').append(link('작성자 문서', '/profile?' + new URLSearchParams({uid: post.author}), 'tag'));
+        }
+        this.editor.setDocument(post);
+        this.recent = [{id: post.id, title}, ...this.recent.filter(item => item.id !== post.id)].slice(0, 10);
+        try { localStorage.setItem('nemuwiki-next-recent', JSON.stringify(this.recent)); } catch { /* Storage can be blocked. */ }
+        this.renderRecent();
+        if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+        this.showCategories(boards);
+    }
+
+    async search(keyword, field, offset, signal) {
+        this.setTitle('검색 결과');
+        this.setDate(Date.now());
+        const category = field === 'category' ? keyword : '';
+        const board = field === 'board_name_arr' || field === 'board_name' ? keyword : '';
+        const {posts, nextOffset} = await this.api.search(category || board || keyword === '*' ? '' : keyword, offset, signal, {category, board});
+        if (signal.aborted) return;
+        const content = get('content');
+        content.append(element('h2', '', '전체 문서'));
+        const matches = posts.filter(post => (!category || post.category === category) &&
+            (!board || post.board_name === board || post.board_name_arr?.includes(board)));
+        content.append(matches.length ? this.postList(matches, true) : paragraph('일치하는 문서가 없습니다.'));
+        const pages = element('div', 'wiki-pagination');
+        const params = {keyword, ...(field && {field})};
+        if (offset > 0) pages.append(link('이전', route({...params, offset: Math.max(0, offset - 25)})));
+        if (nextOffset !== null) pages.append(link('다음', route({...params, offset: nextOffset})));
+        if (pages.childElementCount) content.append(pages);
+        this.showCategories(posts.flatMap(post => post.board_name_arr ?? [post.board_name]));
+    }
+
+    async home(signal) {
+        this.setTitle('네무위키:대문');
+        this.setDate(Date.now());
+        const notice = element('details', 'wiki-notice');
+        const noticeLink = link('공지사항 전체 보기', route({post: noticeId}));
+        notice.append(element('summary', '', '공지사항'), paragraph(''));
+        notice.lastChild.append(noticeLink);
+        const welcome = element('div', 'wiki-welcome');
+        const heading = element('h2');
+        heading.append(element('span', '', '환영합니다!'), element('br'), element('span', '', '네무위키'), '입니다');
+        const warning = paragraph('※ 정확하지 않은 내용이 있을 수있으며');
+        warning.append(element('br'), '현실의 인물, 단체, 사건과는 관련이 없습니다');
+        welcome.append(heading, warning);
+        const guide = element('div', 'wiki-home-links');
+        for (const [phrase, label, href] of [['처음이라면', '사용 가이드', route({post: guideId})], ['익숙하다면', '사용자 문서', '/profile']]) {
+            const box = element('div', '', phrase);
+            box.append(element('br'), link(label, href));
+            guide.append(box);
+        }
+        const destinations = [['전체 문서', '', false], ['대화 문서', '대화', false], ['인물 문서', '인물', true]]
+            .map(([title, category, open]) => {
+                const details = element('details', 'wiki-group');
+                details.open = open;
+                details.append(element('summary', '', title));
+                return {details, category};
+            });
+        get('content').append(notice, welcome, guide, ...destinations.map(item => item.details));
+        const posts = await this.allPosts(signal);
+        if (signal.aborted) return;
+        for (const {details, category} of destinations) {
+            const entries = category ? posts.filter(post => post.category === category) : posts;
+            const rows = category === '인물' ? this.gallery(entries) : this.postList(entries.slice(0, 5), true);
+            details.append(entries.length ? rows : paragraph('문서가 없습니다.'));
+            if (category === '대화' && entries.length > 5) details.append(link('더 보기', route({keyword: category, field: 'category'})));
+            if (!category && entries.length > 5) details.append(link('더 보기', route({keyword: '*'})));
+        }
+        this.showCategories(posts.flatMap(post => post.board_name_arr ?? [post.board_name]));
+    }
+
+    gallery(posts) {
+        const grid = element('div', 'content galery wiki-gallery');
+        for (const post of posts) {
+            const title = this.displayTitle(post);
+            const card = link('', route({post: post.id}), 'list__item wiki-card');
+            const thumbnail = image(post.thumbnail);
+            if (thumbnail) {
+                thumbnail.alt = '';
+                thumbnail.addEventListener('error', () => thumbnail.replaceWith(element('span', 'wiki-card-image', title.charAt(0))));
+                card.append(thumbnail);
+            } else card.append(element('span', 'wiki-card-image', title.charAt(0)));
+            card.append(element('span', 'list__item__title', title));
+            grid.append(card);
+        }
+        return grid;
+    }
+
+    postList(posts, withCategory = false) {
+        const list = element('ul', 'wiki-links');
+        for (const post of posts) {
+            const item = element('li');
+            item.append(link(this.displayTitle(post), route({post: post.id})));
+            if (withCategory && post.category) item.append(' ', this.filtered(post.category, 'category'));
+            list.append(item);
+        }
+        return list;
+    }
+
+    showCategories(boards) {
+        this.boards = [...new Set([...(this.boards ?? ['전체']), ...boards.filter(value => typeof value === 'string' && value)])].sort((a, b) => a.localeCompare(b, 'ko'));
+        get('categories').replaceChildren(...this.boards.map(board => {
+            const li = element('li');
+            li.append(this.filtered(board, 'board_name_arr'));
+            return li;
+        }));
+        get('category-options').replaceChildren(...['전체', '대화', '인물', '세계관', '공지사항'].map(category => new Option(category, category)));
+    }
+
+    readRecent() {
+        try {
+            const recent = JSON.parse(localStorage.getItem('nemuwiki-next-recent'));
+            if (Array.isArray(recent)) return recent.filter(item => typeof item?.id === 'string' && typeof item.title === 'string').slice(0, 10);
+        } catch { /* Ignore stale or blocked browser storage. */ }
+        return [];
+    }
+
+    renderRecent() {
+        const posts = this.recent.length ? this.recent : [{id: guideId, title: '문서 작성 가이드'}];
+        get('recent-posts').replaceChildren(...this.postList(posts).children);
+    }
+
+    setZoom(value) {
+        this.zoom = Math.max(70, Math.min(160, value));
+        get('content').style.fontSize = this.zoom + '%';
+        get('zoom-value').value = this.zoom + '%';
+    }
+
+    async share() {
+        try {
+            await navigator.clipboard.writeText(location.href);
+            this.message('문서 주소를 복사했습니다.');
+        } catch {
+            this.message(location.href);
         }
     }
 }
 
-const sourceStatus = document.getElementById('source-status');
-const api = new WikiApi({
-    onSourceChange(source) {
-        if (sourceStatus) sourceStatus.hidden = source !== 'fallback';
-    }
-});
-new NextWiki(api, new WikiDocumentView()).start();
+new NemuWiki(new WikiApi(), new DocumentView()).start();

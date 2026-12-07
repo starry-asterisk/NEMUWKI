@@ -1,4 +1,4 @@
-import { apiSettings } from './api-settings.js?_v=2';
+import { apiSettings } from './api-settings.js?_v=4';
 
 const supabase = {
     origin: 'https://xnbsnrqffaseonxzwwfv.supabase.co',
@@ -10,10 +10,14 @@ export const localHost = ['127.0.0.1', 'localhost', '[::1]'].includes(globalThis
 const rpcRoutes = {
     health: () => ['nemuwiki_get_post', { post_id: '' }],
     list: (query, offset) => ['nemuwiki_list_posts', { search_text: query, start_offset: offset }],
+    search: (query, offset, {category, board}) => ['nemuwiki_search_posts', {
+        search_text: query, start_offset: offset, category_filter: category, board_filter: board
+    }],
     read: id => ['nemuwiki_get_post', { post_id: id }]
 };
 
 class ApiUnavailable extends Error {}
+class RpcUnavailable extends Error {}
 
 export class WikiApi {
     constructor({
@@ -40,6 +44,30 @@ export class WikiApi {
 
     list(query, offset, signal) {
         return this.request('list', [query, offset], '/next/api/posts?' + new URLSearchParams({ q: query, offset }), signal);
+    }
+
+    async search(query, offset, signal, {category = '', board = ''} = {}) {
+        const filters = {category, board};
+        try {
+            const result = await this.request('search', [query, offset, filters],
+                '/next/api/posts?' + new URLSearchParams({q: query, offset, ...filters}), signal);
+            if ((!category && !board) || (result.filters?.category === category && result.filters?.board === board)) return result;
+        } catch (error) {
+            if (!(error instanceof RpcUnavailable)) throw error;
+            if (!category && !board) return this.list(query, offset, signal);
+        }
+        const matches = [];
+        let cursor = 0;
+        while (cursor !== null && matches.length <= offset + 25 && cursor < 2500) {
+            const page = await this.list(query, cursor, signal);
+            if (board && page.posts.some(post => !Object.hasOwn(post, 'board_name'))) {
+                throw new RpcUnavailable('Board search requires the current search schema.');
+            }
+            matches.push(...page.posts.filter(post => (!category || post.category === category) &&
+                (!board || post.board_name === board || post.board_name_arr?.includes(board))));
+            cursor = page.nextOffset;
+        }
+        return {posts: matches.slice(offset, offset + 25), nextOffset: matches.length > offset + 25 ? offset + 25 : null};
     }
 
     read(id, signal) {
@@ -100,6 +128,7 @@ export class WikiApi {
             headers: { apikey: supabase.key, 'Content-Type': 'application/json' },
             body: JSON.stringify(data)
         });
+        if (response.status === 404) throw new RpcUnavailable('Supabase RPC has not been deployed.');
         if (!response.ok) throw new Error('Supabase API HTTP ' + response.status);
         return response.json();
     }

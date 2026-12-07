@@ -1,56 +1,73 @@
-import { apiSettings } from './api-settings.js?_v=3';
+import {apiSettings} from './api-settings.js?_v=4';
+import {element, route} from './document-view.js?_v=4';
+
+const blockLabels = {
+    textbox: '텍스트', title: '문단 제목', table: '표', image: '이미지', youtube: 'YouTube',
+    summury: '목차', seperator: '구분선'
+};
+const get = id => document.getElementById(id);
 
 class EditorRequestError extends Error {
-    constructor(status) { super('Editor HTTP ' + status); this.status = status; }
+    constructor(status) {
+        super('Editor HTTP ' + status);
+        this.status = status;
+    }
+}
+
+function button(text, handler) {
+    const node = element('button', '', text);
+    node.type = 'button';
+    node.addEventListener('click', handler);
+    return node;
+}
+
+function field(parent, label, value, type = 'text') {
+    const wrapper = element('label', '', label);
+    const input = element(type === 'textarea' ? 'textarea' : 'input');
+    if (type === 'textarea') input.rows = 4;
+    else input.type = type;
+    if (type === 'checkbox') {
+        wrapper.className = 'check-label';
+        input.checked = Boolean(value);
+    } else input.value = value ?? '';
+    wrapper.append(input);
+    parent.append(wrapper);
+    return input;
 }
 
 export class WikiEditor {
-    constructor(renderer, onSave) {
+    constructor(renderer, onSaved) {
         this.renderer = renderer;
-        this.onSave = onSave;
-        this.elements = Object.fromEntries([
-            'create-post', 'edit-post', 'post-editor', 'post-form', 'editor-title', 'post-title',
-            'editor-fields', 'editor-status', 'close-editor', 'save-post'
-        ].map(id => [id, document.getElementById(id)]));
-        this.elements['create-post']?.addEventListener('click', () => this.open());
-        this.elements['edit-post']?.addEventListener('click', () => this.open(this.post.id));
-        this.elements['close-editor']?.addEventListener('click', () => this.elements['post-editor'].close());
-        this.elements['post-editor']?.addEventListener('cancel', event => {
-            if (this.elements['close-editor'].disabled) event.preventDefault();
+        this.onSaved = onSaved;
+        this.dialog = get('post-editor');
+        this.form = get('post-form');
+        this.status = get('editor-status');
+        this.saveButton = get('save-post');
+        this.closeButton = get('close-editor');
+        get('block-type').replaceChildren(...Object.entries(blockLabels).map(([value, label]) => new Option(label, value)));
+        get('add-block').addEventListener('click', () => this.addBlock(get('block-type').value));
+        get('create-post').addEventListener('click', event => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            this.open();
         });
-        this.elements['post-form']?.addEventListener('submit', event => { event.preventDefault(); this.save(); });
+        get('edit-post').addEventListener('click', () => this.open(this.post?.id));
+        get('delete-post').addEventListener('click', () => this.remove(this.post?.id));
+        get('delete-draft').addEventListener('click', () => this.remove(this.draft?.id, this.draft?.version));
+        this.closeButton.addEventListener('click', () => this.dialog.close());
+        this.dialog.addEventListener('cancel', event => {
+            if (this.closeButton.disabled) event.preventDefault();
+        });
+        this.form.addEventListener('submit', event => {
+            event.preventDefault();
+            this.save();
+        });
     }
 
-    async setUser(user) {
-        this.user = user;
-        this.session = null;
-        this.refreshButtons();
-        if (!user || !apiSettings.editorEnabled || apiSettings.mode !== 'primary-with-fallback' || !this.elements['post-editor']) return;
-        try {
-            const availability = await this.request('status', 'GET', undefined, false);
-            if (!availability.enabled || this.user !== user) return;
-            const session = await this.request('session');
-            if (this.user === user) this.session = session;
-        } catch { /* Reading remains available when the editor is disabled or unreachable. */ }
-        this.refreshButtons();
-    }
-
-    setDocument(post) {
-        this.post = post;
-        this.refreshButtons();
-    }
-
-    refreshButtons() {
-        const create = this.elements['create-post'];
-        const edit = this.elements['edit-post'];
-        if (create) create.hidden = !this.session?.enabled;
-        if (edit) edit.hidden = !this.session?.enabled || !this.post ||
-            (this.post.author !== this.user?.uid && !this.session.admin);
-    }
-
-    async request(path, method = 'GET', body = undefined, authenticate = true) {
-        const token = authenticate ? await this.user.getIdToken() : null;
-        const response = await fetch(new URL('/next/api/editor/' + path, apiSettings.primaryOrigin), {
+    async request(path, method = 'GET', body, user = this.user) {
+        const token = user ? await user.getIdToken() : null;
+        const origin = ['127.0.0.1', 'localhost'].includes(location.hostname) ? location.origin : apiSettings.primaryOrigin;
+        const response = await fetch(new URL('/next/api/editor/' + path, origin), {
             method, credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(12000),
             headers: {...(token && {Authorization: 'Bearer ' + token}), ...(body && {'Content-Type': 'application/json'})},
             ...(body && {body: JSON.stringify(body)})
@@ -59,75 +76,226 @@ export class WikiEditor {
         return response.json();
     }
 
-    async open(id) {
-        this.draft = null;
-        const {['post-editor']: dialog, ['editor-title']: heading, ['post-title']: title,
-            ['editor-fields']: fields, ['editor-status']: status, ['save-post']: save} = this.elements;
-        heading.textContent = id ? '문서 수정' : '새 문서';
-        title.value = '';
-        title.disabled = true;
-        fields.replaceChildren();
-        save.disabled = true;
-        status.textContent = '편집 내용을 준비하는 중입니다.';
-        dialog.showModal();
-        const request = {};
-        this.opening = request;
+    async setUser(user) {
+        this.user = user;
+        this.session = null;
+        this.refreshButtons();
+        if (!user || apiSettings.mode !== 'primary-with-fallback') return;
         try {
-            const value = id ? await this.request('posts/' + encodeURIComponent(id)) : {text:{body:''}};
-            if (!dialog.open || this.opening !== request) return;
-            title.value = this.renderer.plain(value.title);
-            const text = Object.entries(value.text).map(([key, html], index) => {
-                const label = document.createElement('label');
-                label.textContent = id ? '텍스트 블록 ' + (index + 1) : '본문';
-                const input = document.createElement('textarea');
-                input.rows = 5;
-                input.value = this.renderer.plain(html);
-                input.required = !id;
-                label.append(input);
-                fields.append(label);
-                return {key, input, original:input.value};
-            });
-            title.maxLength = Math.max(title.value.length, 30);
-            this.draft = {id, newId:id ? null : 'nw-' + crypto.randomUUID(), version:value.version, title:title.value, text};
-            title.disabled = false;
-            save.disabled = false;
-            status.textContent = id && !text.length ? '수정할 수 있는 텍스트 블록이 없습니다.' : '';
-            title.focus();
+            const availability = await this.request('status', 'GET', undefined, null);
+            if (!availability.enabled || availability.documentActions !== 2 || this.user !== user) return;
+            const session = await this.request('session', 'GET', undefined, user);
+            if (this.user !== user) return;
+            this.session = session;
+            this.refreshButtons();
+            if (new URLSearchParams(location.search).get('action') === 'new') this.open();
+            await this.refreshOwned();
+        } catch {
+            this.refreshButtons();
+        }
+    }
+
+    setDocument(post) {
+        this.post = post;
+        this.refreshButtons();
+    }
+
+    refreshButtons() {
+        const enabled = Boolean(this.session?.enabled);
+        const editable = enabled && this.post && (this.post.author === this.user?.uid || this.session.admin);
+        get('create-post').hidden = !enabled;
+        get('edit-post').hidden = !editable;
+        get('delete-post').hidden = !editable;
+        get('own-section').hidden = !enabled;
+    }
+
+    async refreshOwned() {
+        if (!this.session?.enabled) return;
+        const user = this.user;
+        try {
+            const posts = await this.request('posts', 'GET', undefined, user);
+            if (user !== this.user) return;
+            get('own-posts').replaceChildren(...posts.map(post => {
+                const li = element('li');
+                const link = element('a', '', this.renderer.plain(post.title) || post.id);
+                link.href = route({post: post.id});
+                if (post.hidden) {
+                    link.textContent += ' (비공개)';
+                    link.addEventListener('click', event => {
+                        event.preventDefault();
+                        this.open(post.id);
+                    });
+                }
+                li.append(link);
+                return li;
+            }));
+        } catch { /* The editor still works when the sidebar could not load. */ }
+    }
+
+    async open(id) {
+        if (!this.session?.enabled || this.dialog.open) return;
+        this.draft = null;
+        this.entries = new Map();
+        get('editor-title').textContent = id ? '문서 수정' : '새 문서';
+        get('editor-fields').replaceChildren();
+        this.form.reset();
+        this.saveButton.disabled = true;
+        get('delete-draft').hidden = true;
+        this.status.textContent = '편집 내용을 불러오는 중입니다.';
+        this.dialog.showModal();
+        const opening = {};
+        this.opening = opening;
+        try {
+            const value = id ? await this.request('posts/' + encodeURIComponent(id)) : {};
+            if (!this.dialog.open || this.opening !== opening) return;
+            const title = this.renderer.plain(value.title);
+            const boards = Array.isArray(value.board_name_arr) && value.board_name_arr.length
+                ? value.board_name_arr : [value.board_name || '전체'];
+            get('post-title').value = title;
+            get('post-title').maxLength = Math.max(title.length, 80);
+            get('post-category').value = value.category || '전체';
+            get('post-boards').value = boards.join(' / ');
+            get('post-hidden').checked = Boolean(value.hidden);
+            this.draft = {id, version: value.version, title, newId: id ? null : 'nw-' + crypto.randomUUID()};
+            if (value.contents?.length) {
+                for (const [index, block] of value.contents.entries()) this.addBlock(block?.type, block?.value, index);
+            } else {
+                this.addBlock('textbox');
+            }
+            this.status.textContent = '';
+            this.saveButton.disabled = false;
+            get('delete-draft').hidden = !id;
+            get('post-title').focus();
         } catch (error) {
-            if (dialog.open && this.opening === request) status.textContent = this.message(error);
+            if (this.dialog.open && this.opening === opening) this.status.textContent = this.message(error);
+        }
+    }
+
+    addBlock(type, value, index = null) {
+        const box = element('fieldset', 'editor-block');
+        box.append(element('legend', '', blockLabels[type] ?? '기존 블록'));
+        const actions = element('div', 'block-actions');
+        actions.append(button('위로', () => box.previousElementSibling?.before(box)),
+            button('아래로', () => box.nextElementSibling?.after(box)),
+            button('지우기', () => { this.entries.delete(box); box.remove(); }));
+        box.append(actions);
+        const read = this.blockFields(type, value, box);
+        const original = read ? JSON.stringify(read()) : '';
+        this.entries.set(box, () => {
+            const updated = read?.();
+            if (index !== null && (!read || JSON.stringify(updated) === original)) return {keep: index};
+            return {type, value: updated};
+        });
+        get('editor-fields').append(box);
+    }
+
+    blockFields(type, value, box) {
+        switch (type) {
+            case 'textbox': {
+                const input = field(box, '본문', this.renderer.plain(value?.text ?? value), 'textarea');
+                return () => input.value;
+            }
+            case 'title': {
+                const depth = field(box, '제목 단계', value?.depth ?? 1, 'number');
+                depth.min = 1;
+                depth.max = 6;
+                depth.required = true;
+                const input = field(box, '문단 제목', this.renderer.plain(value?.text ?? value));
+                return () => ({depth: Number(depth.value), text: input.value.trim()});
+            }
+            case 'image': {
+                const input = field(box, '이미지 주소', value?.src ?? value);
+                const hidden = field(box, '이미지 숨김', value?.hidden, 'checkbox');
+                return () => ({src: input.value.trim(), hidden: hidden.checked});
+            }
+            case 'youtube': {
+                const input = field(box, 'YouTube 주소', value?.link ?? value);
+                const start = field(box, '시작 시간(초)', value?.start ?? 0, 'number');
+                start.min = 0;
+                return () => ({link: input.value.trim(), start: Number(start.value)});
+            }
+            case 'table': {
+                const rows = [];
+                const width = value?.header?.length || 1;
+                for (let i = 0; i < (value?.cells?.length ?? 0); i += width) {
+                    rows.push(value.cells.slice(i, i + width).map(cell => this.renderer.plain(cell?.value ?? cell)).join('\t'));
+                }
+                const input = field(box, '표 내용 (열은 탭으로 구분)', rows.join('\n'), 'textarea');
+                input.addEventListener('keydown', event => {
+                    if (event.key !== 'Tab' || event.shiftKey) return;
+                    event.preventDefault();
+                    input.setRangeText('\t', input.selectionStart, input.selectionEnd, 'end');
+                });
+                return () => input.value.trimEnd().split(/\r?\n/).map(row => row.split('\t'));
+            }
+            case 'summury':
+            case 'seperator':
+                return () => '';
+            default:
+                return null;
         }
     }
 
     async save() {
         const draft = this.draft;
-        const {['post-editor']: dialog, ['post-title']: title, ['editor-status']: status,
-            ['save-post']: save, ['close-editor']: close} = this.elements;
-        if (!draft || save.disabled) return;
-        save.disabled = true;
-        close.disabled = true;
-        status.textContent = '저장 중입니다.';
+        if (!draft || this.saveButton.disabled) return;
+        const blocks = [...get('editor-fields').children].map(box => this.entries.get(box)());
+        if (!blocks.length) {
+            this.status.textContent = '본문 블록을 하나 이상 추가해 주세요.';
+            return;
+        }
+        const title = get('post-title').value.trim();
+        const category = get('post-category').value.trim();
+        const boards = get('post-boards').value.split(' / ').map(board => board.trim()).filter(Boolean);
+        const hidden = get('post-hidden').checked;
+        this.saveButton.disabled = true;
+        this.closeButton.disabled = true;
+        this.status.textContent = '저장 중입니다.';
         try {
+            const data = {category, boards, hidden, blocks};
             const result = draft.id ? await this.request('posts/' + encodeURIComponent(draft.id), 'PATCH', {
-                version:draft.version,
-                ...(title.value !== draft.title && {title:title.value}),
-                text:Object.fromEntries(draft.text.filter(block => block.input.value !== block.original)
-                    .map(block => [block.key, block.input.value]))
-            }) : await this.request('posts', 'POST', {id:draft.newId, title:title.value, body:draft.text[0].input.value});
-            dialog.close();
-            this.onSave(result.id);
+                ...data, ...(title !== draft.title && {title}), version: draft.version
+            }) : await this.request('posts', 'POST', {...data, id: draft.newId, title});
+            this.dialog.close();
+            this.onSaved(hidden ? null : result.id, 'save');
         } catch (error) {
-            status.textContent = this.message(error);
+            this.status.textContent = this.message(error);
         } finally {
-            save.disabled = false;
-            close.disabled = false;
+            this.saveButton.disabled = false;
+            this.closeButton.disabled = false;
+        }
+    }
+
+    async remove(id, draftVersion) {
+        if (!id || !this.session?.enabled || this.deleting) return;
+        this.deleting = true;
+        const message = this.dialog.open ? this.status : get('message');
+        try {
+            const path = 'posts/' + encodeURIComponent(id);
+            const version = draftVersion ?? (await this.request(path)).version;
+            if (!window.confirm('이 문서를 삭제할까요? 삭제한 문서는 목록과 검색에서 사라집니다.')) return;
+            message.textContent = '문서를 삭제하는 중입니다.';
+            message.hidden = false;
+            this.saveButton.disabled = true;
+            this.closeButton.disabled = true;
+            await this.request(path, 'DELETE', {version});
+            if (this.dialog.open) this.dialog.close();
+            this.onSaved(null, 'delete');
+        } catch (error) {
+            message.hidden = false;
+            message.textContent = this.message(error);
+        } finally {
+            this.saveButton.disabled = false;
+            this.closeButton.disabled = false;
+            this.deleting = false;
         }
     }
 
     message(error) {
-        return ({400:'제목을 30자 이하로 입력하고 내용을 확인해 주세요.',
-            401:'로그인 상태를 확인해 주세요.', 404:'문서를 편집할 수 없습니다.',
-            409:'다른 변경사항이 먼저 저장됐습니다. 입력한 내용을 복사한 뒤 문서를 다시 열어 주세요.',
-            413:'저장할 텍스트가 너무 깁니다.', 429:'요청이 많습니다. 잠시 후 다시 저장해 주세요.'})[error.status]
-            ?? 'PC의 편집 API에 연결하지 못했습니다. 입력 내용은 이 창에 남아 있습니다.';
+        return ({400: '제목, 분류와 본문 블록의 입력값을 확인해 주세요.',
+            401: '로그인 상태를 확인해 주세요.', 404: '문서를 편집할 수 없습니다.',
+            409: '다른 변경사항이 먼저 저장됐습니다. 필요한 내용을 복사한 뒤 문서를 다시 열어 주세요.',
+            413: '저장할 내용이 너무 깁니다.', 429: '요청이 많습니다. 잠시 후 다시 시도해 주세요.'})[error.status]
+            ?? '편집 서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.';
     }
 }
