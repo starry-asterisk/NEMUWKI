@@ -1,4 +1,4 @@
-import {apiSettings} from '/next/api-settings.js?_v=hosted2';
+import {apiSettings} from '../next/api-settings.js?_v=hosted3';
 
 export class WikiApiError extends Error {
     constructor(status, detail) {
@@ -9,24 +9,60 @@ export class WikiApiError extends Error {
 }
 
 export class HostedWikiClient {
-    constructor(getUser = () => null, waitForSession) {
+    constructor(getUser = () => null, waitForSession, {
+        settings = apiSettings, fetcher = globalThis.fetch.bind(globalThis), now = Date.now
+    } = {}) {
         this.getUser = getUser;
         this.waitForSession = waitForSession;
+        this.settings = settings;
+        this.fetcher = fetcher;
+        this.now = now;
+        this.retryPrimaryAt = 0;
     }
 
     async request(path, {method = 'GET',body,user = this.getUser()} = {}) {
         const token = user ? await user.getIdToken() : null;
-        const response = await fetch(apiSettings.supabaseOrigin + '/functions/v1/wiki/api/' + path, {
-            method, cache:'no-store', credentials:'omit', signal:AbortSignal.timeout(18000),
-            headers:{apikey:apiSettings.supabaseKey,
+        const options = {
+            method, cache:'no-store', credentials:'omit',
+            headers:{
                 ...(token && {'X-Firebase-Authorization':'Bearer ' + token}),
-                ...(body !== undefined && {'Content-Type':'application/json'})},
+                ...(method !== 'GET' && {'X-Wiki-Request-Id':crypto.randomUUID()}),
+                ...(body !== undefined && {'Content-Type':'application/json'})
+            },
             ...(body !== undefined && {body:JSON.stringify(body)})
+        };
+
+        if (this.settings.mode === 'primary-with-fallback' && this.now() >= this.retryPrimaryAt) {
+            const primary = new URL('/next/api/' + path,this.settings.primaryOrigin);
+            let response;
+            try {
+                response = await this.fetcher(primary,{...options,signal:AbortSignal.timeout(7500)});
+            } catch (error) {
+                if (!(error instanceof TypeError) && !['TimeoutError','AbortError'].includes(error.name)) throw error;
+            }
+            if (response && ![500,502,503,504].includes(response.status)) {
+                if (!response.ok) return this.readResponse(response);
+                try { return await this.readResponse(response); }
+                catch (error) {
+                    if (!(error instanceof SyntaxError || error instanceof TypeError) &&
+                        !['TimeoutError','AbortError'].includes(error.name)) throw error;
+                }
+            }
+            this.retryPrimaryAt = this.now() + 6000;
+        }
+
+        const cloud = new URL('/functions/v1/wiki/api/' + path,this.settings.supabaseOrigin);
+        const response = await this.fetcher(cloud,{
+            ...options,signal:AbortSignal.timeout(18000),
+            headers:{...options.headers,apikey:this.settings.supabaseKey}
         });
+        return this.readResponse(response);
+    }
+
+    async readResponse(response) {
         if (!response.ok) {
             const failure = await response.json().catch(() => null);
-            if (failure?.error) throw new WikiApiError(response.status,failure.error);
-            throw new WikiApiError(response.status);
+            throw new WikiApiError(response.status,failure?.error);
         }
         return response.json();
     }

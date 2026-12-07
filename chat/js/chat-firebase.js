@@ -1,4 +1,4 @@
-import {hydrate} from '/js/wiki-backend.js?_v=hosted2';
+import {hydrate} from '/js/wiki-backend.js?_v=hosted3';
 
 export function makeChatBackend(fb) {
     const getRoom = async id => {

@@ -1,4 +1,4 @@
-import { apiSettings } from './api-settings.js?_v=hosted2';
+import { apiSettings } from './api-settings.js?_v=hosted3';
 
 const supabase = {
     origin: apiSettings.supabaseOrigin,
