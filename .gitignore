@@ -1,2 +1,16 @@
 wiki/js/firebase-admin.js
 .vscode/settings.json
+
+/_src_/server/
+/server/
+.env
+.env.*
+*.sql
+*.dpapi
+*.nwb
+*.pgdump
+*.tar.age
+*.clixml
+*.pfx
+*.key
+backup-status.json

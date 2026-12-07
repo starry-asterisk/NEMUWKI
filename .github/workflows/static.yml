@@ -11,6 +11,7 @@ on:
 
 # Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -28,20 +29,48 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    env:
+      PAGES_ARTIFACT: github-pages-${{ github.run_attempt }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Confirm that only public files are tracked
+        run: |
+          blocked=$(git ls-files -- _src_/server server \
+            ':(glob)**/.env' ':(glob)**/.env.*' ':(glob)**/*.sql' \
+            ':(glob)**/*.dpapi' ':(glob)**/*.nwb' ':(glob)**/*.pgdump' \
+            ':(glob)**/*.tar.age' ':(glob)**/*.clixml' ':(glob)**/*.pfx' \
+            ':(glob)**/*.key' ':(glob)**/backup-status.json')
+          if [ -n "$blocked" ]; then
+            echo '::error::The public checkout contains server, backup, or credential files.'
+            exit 1
+          fi
       - name: Setup Pages
         uses: actions/configure-pages@v5
-      - name: Delete Secret Files
-        # 배포에 포함되지 않아야 할 파일 제거
+      - name: Exclude development sources from Pages
         run: |
           rm -rf _OLD_ _src_ BUILDER build.bat
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
+          name: ${{ env.PAGES_ARTIFACT }}
           # Upload entire repository
           path: '.'
+      - name: Wait for Pages artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in {1..12}; do
+            if artifact_id=$(gh api --method GET "/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" \
+              -f name="$PAGES_ARTIFACT" --jq '.artifacts[] | select(.expired == false) | .id') && [[ -n "$artifact_id" ]]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::GitHub did not make the Pages artifact available within 60 seconds."
+          exit 1
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT }}
