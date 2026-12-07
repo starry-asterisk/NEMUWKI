@@ -31,7 +31,7 @@ function safeHref(input) {
     const url = urlFor(input);
     if (!url) return null;
     if (['nemuwiki.com', 'www.nemuwiki.com'].includes(url.hostname) &&
-        ['/', '/wiki', '/wiki/', '/next/'].includes(url.pathname) &&
+        ['/', '/index', '/index.html', '/wiki', '/wiki/', '/next/'].includes(url.pathname) &&
         ['post', 'keyword'].some(field => url.searchParams.has(field))) {
         return route(Object.fromEntries(url.searchParams)) + url.hash;
     }
@@ -216,6 +216,7 @@ export class DocumentView {
 
     outline(headings) {
         const box = element('div', 'content summury wiki-outline');
+        box.id = 'summury';
         box.setAttribute('aria-label', '목차');
         const list = element('ol');
         for (const heading of headings.values()) {
@@ -250,6 +251,9 @@ export class DocumentView {
                 while (sections.at(-1).depth >= info.depth) sections.pop();
                 const heading = element('h' + Math.min(info.depth + 1, 6), 'content title');
                 heading.id = info.id;
+                const legacyAnchor = element('span');
+                legacyAnchor.id = '_' + info.number.replace(/\./g, '_');
+                heading.append(legacyAnchor);
                 heading.append(element('span', 'wiki-heading-marker', info.number));
                 const toggle = element('button', 'wiki-heading-toggle', info.title);
                 toggle.type = 'button';

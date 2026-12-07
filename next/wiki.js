@@ -1,6 +1,6 @@
-import {WikiApi} from './wiki-api.js?_v=4';
-import {DocumentView, element, image, route} from './document-view.js?_v=4';
-import {WikiEditor} from './wiki-editor.js?_v=4';
+import {WikiApi} from './wiki-api.js?_v=5';
+import {DocumentView, element, image, route} from './document-view.js?_v=5';
+import {WikiEditor} from './wiki-editor.js?_v=5';
 
 const guideId = 'QFFrhNhkjXqDGnKXdiC8';
 const noticeId = 'ec3eLRr3DIkwnTCsezqC';
@@ -24,7 +24,12 @@ class NemuWiki {
         this.recent = this.readRecent();
         this.zoom = 100;
         this.editor = new WikiEditor(renderer, (id, action) => {
-            this.go(id ? {post: id} : {});
+            if (action === 'delete') {
+                this.recent = this.recent.filter(post => post.id !== id);
+                this.storeRecent();
+                this.renderRecent();
+            }
+            this.go(id && action !== 'delete' ? {post: id} : {});
             this.message(action === 'delete' ? '문서를 삭제했습니다.' : '문서를 저장했습니다.');
             this.editor.refreshOwned();
         });
@@ -178,17 +183,23 @@ class NemuWiki {
         this.setTitle(title);
         get('content').append(this.renderer.render(post.contents));
         this.setDate(Number(post.timestamp?.seconds) * 1000);
-        if (post.category) get('metadata').append(this.filtered(post.category, 'category'));
+        if (post.category) {
+            const category = this.filtered(post.category, 'category');
+            category.textContent = '카테고리:' + post.category;
+            get('metadata').append(category);
+        }
         const boards = Array.isArray(post.board_name_arr) ? post.board_name_arr : [post.board_name];
-        for (const board of new Set(boards.filter(value => typeof value === 'string' && value))) {
-            get('metadata').append(this.filtered(board, 'board_name_arr'));
+        if (post.board_name) {
+            const board = this.filtered(post.board_name, 'board_name_arr');
+            board.textContent = '분류:' + (boards.filter(Boolean).join(' > ') || post.board_name);
+            get('metadata').append(board);
         }
         if (typeof post.author === 'string' && post.author) {
-            get('metadata').append(link('작성자 문서', '/profile?' + new URLSearchParams({uid: post.author}), 'tag'));
+            get('metadata').append(link('사용자 페이지', '/profile?' + new URLSearchParams({uid: post.author}), 'tag'));
         }
         this.editor.setDocument(post);
         this.recent = [{id: post.id, title}, ...this.recent.filter(item => item.id !== post.id)].slice(0, 10);
-        try { localStorage.setItem('nemuwiki-next-recent', JSON.stringify(this.recent)); } catch { /* Storage can be blocked. */ }
+        this.storeRecent();
         this.renderRecent();
         if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
         this.showCategories(boards);
@@ -302,6 +313,10 @@ class NemuWiki {
     renderRecent() {
         const posts = this.recent.length ? this.recent : [{id: guideId, title: '문서 작성 가이드'}];
         get('recent-posts').replaceChildren(...this.postList(posts).children);
+    }
+
+    storeRecent() {
+        try { localStorage.setItem('nemuwiki-next-recent', JSON.stringify(this.recent)); } catch { /* Storage can be blocked. */ }
     }
 
     setZoom(value) {

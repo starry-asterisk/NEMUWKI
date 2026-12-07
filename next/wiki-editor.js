@@ -1,5 +1,5 @@
-import {apiSettings} from './api-settings.js?_v=4';
-import {element, route} from './document-view.js?_v=4';
+import {apiSettings} from './api-settings.js?_v=5';
+import {element, route} from './document-view.js?_v=5';
 
 const blockLabels = {
     textbox: '텍스트', title: '문단 제목', table: '표', image: '이미지', youtube: 'YouTube',
@@ -33,6 +33,15 @@ function field(parent, label, value, type = 'text') {
     wrapper.append(input);
     parent.append(wrapper);
     return input;
+}
+
+function surroundSelection(input, prefix, suffix, placeholder) {
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    const text = input.value.slice(start, end) || placeholder;
+    input.setRangeText(prefix + text + suffix, start, end, 'end');
+    input.focus();
+    input.setSelectionRange(start + prefix.length, start + prefix.length + text.length);
 }
 
 export class WikiEditor {
@@ -192,7 +201,21 @@ export class WikiEditor {
     blockFields(type, value, box) {
         switch (type) {
             case 'textbox': {
+                const toolbar = element('div', 'block-actions');
+                box.append(toolbar);
                 const input = field(box, '본문', this.renderer.plain(value?.text ?? value), 'textarea');
+                toolbar.append(
+                    button('굵게', () => surroundSelection(input, '%{font-weight:bold}', '%', '텍스트')),
+                    button('기울임', () => surroundSelection(input, '%{font-style:italic}', '%', '텍스트')),
+                    button('밑줄', () => surroundSelection(input, '%{text-decoration:underline}', '%', '텍스트')),
+                    button('링크', () => {
+                        const address = window.prompt('링크 주소', 'https://');
+                        if (address && /^https?:\/\/[^\s\[\];]+$/i.test(address)) {
+                            surroundSelection(input, '[link:' + address + ';', ']', '링크 이름');
+                        }
+                    }),
+                    button('각주', () => surroundSelection(input, '[*1 ', ']', '각주 내용'))
+                );
                 return () => input.value;
             }
             case 'title': {
@@ -280,7 +303,7 @@ export class WikiEditor {
             this.closeButton.disabled = true;
             await this.request(path, 'DELETE', {version});
             if (this.dialog.open) this.dialog.close();
-            this.onSaved(null, 'delete');
+            this.onSaved(id, 'delete');
         } catch (error) {
             message.hidden = false;
             message.textContent = this.message(error);
