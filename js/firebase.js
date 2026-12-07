@@ -1,7 +1,7 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js';
 import {getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged,createUserWithEmailAndPassword,
     sendPasswordResetEmail,sendEmailVerification} from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js';
-import {HostedWikiClient,LegacyWikiData} from '/js/wiki-backend.js?_v=hosted1';
+import {HostedWikiClient,LegacyWikiData} from '/js/wiki-backend.js?_v=hosted2';
 
 const app = initializeApp({
     apiKey:'AIzaSyBm2NkGGMEo_TN0u7VRgNhZmTvflJlfOzY',
@@ -10,7 +10,7 @@ const app = initializeApp({
     appId:'1:125964020971:web:63803427ae9165e43e22ae'
 });
 const auth = getAuth(app);
-const client = new HostedWikiClient(() => auth.currentUser);
+const client = new HostedWikiClient(() => auth.currentUser, () => auth.authStateReady());
 const fb = new LegacyWikiData(client);
 let unsubscribe;
 const watchAuth = callback => {

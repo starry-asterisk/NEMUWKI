@@ -1,4 +1,4 @@
-import {apiSettings} from '/next/api-settings.js?_v=hosted1';
+import {apiSettings} from '/next/api-settings.js?_v=hosted2';
 
 export class WikiApiError extends Error {
     constructor(status, detail) {
@@ -9,8 +9,9 @@ export class WikiApiError extends Error {
 }
 
 export class HostedWikiClient {
-    constructor(getUser = () => null) {
+    constructor(getUser = () => null, waitForSession) {
         this.getUser = getUser;
+        this.waitForSession = waitForSession;
     }
 
     async request(path, {method = 'GET',body,user = this.getUser()} = {}) {
@@ -30,7 +31,8 @@ export class HostedWikiClient {
         return response.json();
     }
 
-    call(op, group, options) {
+    async call(op, group, options) {
+        if (this.waitForSession) await this.waitForSession();
         return this.request('legacy',{method:'POST',body:{op,group,options}});
     }
 }

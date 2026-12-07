@@ -1,6 +1,6 @@
-import '/js/firebase.js?_v=hosted1';
-import {WikiTimestamp} from '/js/wiki-backend.js?_v=hosted1';
-import {makeChatBackend} from './chat-firebase.js?_v=hosted1';
+import '/js/firebase.js?_v=hosted2';
+import {WikiTimestamp} from '/js/wiki-backend.js?_v=hosted2';
+import {makeChatBackend} from './chat-firebase.js?_v=hosted2';
 
 const fb = window.firebase;
 const add = (...values) => ({method:'add',values});
