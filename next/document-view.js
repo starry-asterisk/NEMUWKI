@@ -1,7 +1,7 @@
 const htmlTags = new Set(('a abbr b blockquote br caption code dd del details div dl dt em figcaption figure h1 h2 h3 h4 ' +
     'h5 h6 hr i li mark ol p pre s small span strike strong sub summary sup table tbody td th thead tr u ul').split(' '));
 const discardTags = new Set(['script', 'style', 'noscript', 'template', 'iframe', 'object', 'svg', 'math']);
-const allowedStyles = new Set(['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-align', 'text-decoration', 'vertical-align']);
+const allowedStyles = new Set(['color', 'background-color', 'font-size', 'font-weight', 'font-style', 'text-align', 'text-decoration', 'vertical-align', 'display']);
 const imageHosts = new Set(['i.imgur.com', 'storage.googleapis.com']);
 
 export function element(tag, className = '', text = '') {
@@ -43,9 +43,10 @@ export function image(input) {
     if (url?.hostname === 'www.nemuwiki.com' && typeof input === 'string' && !input.startsWith('/') && !input.includes(':')) {
         url = urlFor('https://storage.googleapis.com/nemuwiki-f3a72.appspot.com/' + input);
     }
-    if (url?.hostname === 'imgur.com' && /^\/[a-zA-Z0-9]+$/.test(url.pathname)) {
-        url = urlFor('https://i.imgur.com' + url.pathname + '.png');
+    if (['imgur.com', 'www.imgur.com'].includes(url?.hostname) && /^\/[a-zA-Z0-9]+(?:\.\w+)?$/.test(url.pathname)) {
+        url = urlFor('https://i.imgur.com' + url.pathname + (url.pathname.includes('.') ? '' : '.png'));
     }
+    if (url?.protocol === 'http:' && imageHosts.has(url.host)) url.protocol = 'https:';
     if (url?.protocol !== 'https:' || !imageHosts.has(url.host)) return null;
     const node = element('img');
     node.src = url.href;
@@ -53,6 +54,46 @@ export function image(input) {
     node.loading = 'lazy';
     node.referrerPolicy = 'no-referrer';
     return node;
+}
+
+export function galleryImage(input, onUnavailable) {
+    const node = image(input);
+    if (!node) return null;
+    const url = new URL(node.src);
+    const original = node.src;
+    if (url.hostname === 'i.imgur.com' && /\.(jpe?g|webp|gif)$/i.test(url.pathname)) {
+        url.pathname = url.pathname.replace(/\.(\w+)$/, 'm.$1');
+        node.src = url.href;
+    }
+    node.addEventListener('error', () => {
+        if (node.src !== original) node.src = original;
+        else onUnavailable(node);
+    });
+    return node;
+}
+
+export function inlineThumbnail(contents) {
+    const imageIn = html => {
+        if (typeof html !== 'string') return null;
+        const markup = html.match(/\[image:([^\[\]]+)\]/i)?.[1]?.trim();
+        if (markup) return markup;
+        const parsed = document.createElement('template');
+        parsed.innerHTML = html;
+        return parsed.content.querySelector('img[src]')?.getAttribute('src');
+    };
+    let thumbnail;
+    for (const block of Array.isArray(contents) ? contents : []) {
+        const {type, value} = block ?? {};
+        if (type === 'image' && !value?.hidden && (!thumbnail || value?.isThumb)) thumbnail = value?.src ?? value;
+        if (type === 'textbox' && !thumbnail) thumbnail = imageIn(value?.text ?? value);
+        if (type === 'table' && !thumbnail && Array.isArray(value?.cells)) {
+            for (const cell of value.cells) {
+                thumbnail = imageIn(cell?.value ?? cell);
+                if (thumbnail) break;
+            }
+        }
+    }
+    return thumbnail;
 }
 
 function safeStyles(node, declaration) {
@@ -115,6 +156,8 @@ export class DocumentView {
                 if (href) {
                     node.href = href;
                     node.rel = 'noopener noreferrer';
+                    if (child.classList.contains('link')) node.classList.add('link');
+                    if (child.getAttribute('target') === '_blank') node.target = '_blank';
                 }
             }
             for (const attr of ['colspan', 'rowspan']) {
@@ -138,10 +181,12 @@ export class DocumentView {
                 case 'video': node = this.video(message.trim()); break;
                 case 'link': {
                     const [address, ...label] = message.split(';');
-                    const href = safeHref(address.trim());
+                    const source = address.trim();
+                    const href = safeHref(/^[\w.-]+\.[a-z]{2,}(?::\d+)?(?:[/?#]|$)/i.test(source) ? 'https://' + source : source);
                     if (href) {
-                        node = element('a', '', label.join(';').trim() || address);
+                        node = element('a', 'link', label.join(';').trim() || '링크');
                         node.href = href;
+                        node.target = '_blank';
                         node.rel = 'noopener noreferrer';
                     }
                     break;
@@ -149,12 +194,14 @@ export class DocumentView {
             }
             if (note) {
                 const index = this.notes.push({note, description});
-                node = element('a', '', '[' + note + ']');
+                node = element('a');
+                node.append(element('sup', '', '[' + note + ']'));
                 node.id = 'annotation-ref-' + index;
                 node.href = '#annotation-' + index;
                 node.title = description;
             } else if (style) {
-                node = element('span', '', styledText);
+                node = element('span');
+                this.markup(styledText, node);
                 safeStyles(node, style);
             }
             container.append(node ?? match[0]);
@@ -180,24 +227,47 @@ export class DocumentView {
     }
 
     table(value) {
-        const wrapper = element('div', 'wiki-table');
-        const table = element('table');
+        const wrapper = element('div', 'content table');
+        const table = element('n-table');
+        table.setAttribute('role', 'table');
+        const body = element('div', 'n-tbody');
         const columns = value?.header?.length;
         if (!Array.isArray(value?.cells) || !Number.isInteger(columns) || columns < 1) return wrapper;
-        if (value.isFullWidth) table.style.width = '100%';
+        const widths = value.header.map(width => Math.max(1, Number.parseFloat(width) || 20));
+        const outerWidth = Number(value.outerLineWidth ?? 1);
+        const color = input => typeof input === 'string' && /^[\w\s.,#%()-]+$/.test(input) &&
+            !/\b(var|attr|url)\s*\(/i.test(input) && CSS.supports('color', input) ? input : '#cccccc';
+        table.style.width = widths.reduce((total, width) => total + width, 0) * 10 + 'px';
+        table.style.setProperty('--columns', widths.map(width => width + 'fr').join(' '));
+        table.style.setProperty('--rowcount', Math.ceil(value.cells.length / columns));
+        table.style.setProperty('--outer-line-width', (Number.isFinite(outerWidth) ? Math.max(0, outerWidth) : 1) + 'px');
+        table.style.setProperty('--outer-line-color', color(value.outerLineColor));
+        table.style.setProperty('--inner-line-color', color(value.innerLineColor));
+        table.classList.toggle('full-width', Boolean(value.isFullWidth));
+        if (['left', 'right', 'center'].includes(value.align)) table.dataset.align = value.align;
+        if (value.fit !== undefined) table.dataset.fit = String(value.fit);
         for (let index = 0; index < value.cells.length; index += columns) {
-            const row = table.insertRow();
+            const row = element('div', 'wiki-table-row');
+            row.setAttribute('role', 'row');
             for (const [offset, cell] of value.cells.slice(index, index + columns).entries()) {
                 const content = typeof cell === 'string' ? cell : cell?.value;
-                const td = row.insertCell();
-                const color = cell?.color ?? value.cellColors?.[index + offset];
-                if (typeof color === 'string') safeStyles(td, 'background-color:' + color);
+                const td = element('div', 'n-td');
+                td.setAttribute('role', 'cell');
+                td.dataset.fitToCell = String(Boolean(cell?.fittocell));
+                const cellColor = value.cellColors?.[index + offset] ?? cell?.color;
+                if (typeof cellColor === 'string') safeStyles(td, 'background-color:' + cellColor);
                 const source = typeof content === 'string' ? content : '';
-                td.colSpan = Math.min(columns, Number(source.match(/\[colspan:(\d+)\]/i)?.[1]) || 1);
-                td.rowSpan = Math.min(100, Number(source.match(/\[rowspan:(\d+)\]/i)?.[1]) || 1);
+                const colspan = Math.min(columns - offset, Number(source.match(/\[colspan:(\d+)\]/i)?.[1]) || 1);
+                const rowIndex = index / columns + 1;
+                const rowspan = Math.min(Math.ceil(value.cells.length / columns) - rowIndex + 1, Number(source.match(/\[rowspan:(\d+)\]/i)?.[1]) || 1);
+                td.style.gridArea = [rowIndex, offset + 1, rowIndex + rowspan, offset + 1 + colspan].join(' / ');
+                if (colspan > 1 || rowspan > 1) td.style.zIndex = 1;
                 td.append(this.rich(source.replace(/\[(colspan|rowspan):\d+\]/gi, '')));
+                row.append(td);
             }
+            body.append(row);
         }
+        table.append(body);
         wrapper.append(table);
         return wrapper;
     }

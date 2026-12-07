@@ -1,4 +1,4 @@
-import { apiSettings } from './api-settings.js?_v=5';
+import { apiSettings } from './api-settings.js?_v=6';
 
 const supabase = {
     origin: 'https://xnbsnrqffaseonxzwwfv.supabase.co',

@@ -1,5 +1,5 @@
-import {apiSettings} from './api-settings.js?_v=5';
-import {element, route} from './document-view.js?_v=5';
+import {apiSettings} from './api-settings.js?_v=6';
+import {element, route} from './document-view.js?_v=6';
 
 const blockLabels = {
     textbox: '텍스트', title: '문단 제목', table: '표', image: '이미지', youtube: 'YouTube',

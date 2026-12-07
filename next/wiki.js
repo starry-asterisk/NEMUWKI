@@ -1,10 +1,11 @@
-import {WikiApi} from './wiki-api.js?_v=5';
-import {DocumentView, element, image, route} from './document-view.js?_v=5';
-import {WikiEditor} from './wiki-editor.js?_v=5';
+import {WikiApi} from './wiki-api.js?_v=6';
+import {DocumentView, element, galleryImage, inlineThumbnail, route} from './document-view.js?_v=6';
+import {WikiEditor} from './wiki-editor.js?_v=6';
 
 const guideId = 'QFFrhNhkjXqDGnKXdiC8';
 const noticeId = 'ec3eLRr3DIkwnTCsezqC';
 const dateFormat = new Intl.DateTimeFormat('ko-KR', {dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Asia/Seoul'});
+const noticeDate = '2024-03-03';
 const get = id => document.getElementById(id);
 
 function link(text, href, className = '') {
@@ -56,6 +57,8 @@ class NemuWiki {
         get('zoom-in').addEventListener('click', () => this.setZoom(this.zoom + 10));
         get('zoom-out').addEventListener('click', () => this.setZoom(this.zoom - 10));
         get('share-post').addEventListener('click', () => this.share());
+        get('scroll-top').addEventListener('click', () => { get('section').scrollTop = 0; });
+        get('scroll-bottom').addEventListener('click', () => { get('section').scrollTop = get('section').scrollHeight; });
         window.addEventListener('popstate', () => this.render());
         this.renderRecent();
         this.render();
@@ -228,10 +231,24 @@ class NemuWiki {
     async home(signal) {
         this.setTitle('네무위키:대문');
         this.setDate(Date.now());
-        const notice = element('details', 'wiki-notice');
-        const noticeLink = link('공지사항 전체 보기', route({post: noticeId}));
-        notice.append(element('summary', '', '공지사항'), paragraph(''));
-        notice.lastChild.append(noticeLink);
+        const notice = element('div', 'content notice flex-vertical');
+        const title = element('button', 'notice__title icon icon-bullhorn-variant', '공지사항');
+        title.type = 'button';
+        title.setAttribute('aria-controls', 'notice-body');
+        title.setAttribute('aria-expanded', 'false');
+        const date = element('time', 'notice__timestamp', '2024. 3. 3.');
+        date.dateTime = noticeDate;
+        const body = element('div', 'notice__content');
+        body.id = 'notice-body';
+        body.inert = true;
+        body.append('사이트 코드 전면 정리 + 주석 기능 추가 (2024-03-22)\n\n▼ 이전 업데이트 내역 보기\n',
+            link('자세히보기', route({post: noticeId})));
+        title.addEventListener('click', () => {
+            const open = notice.classList.toggle('open');
+            title.setAttribute('aria-expanded', String(open));
+            body.inert = !open;
+        });
+        notice.append(title, date, body);
         const welcome = element('div', 'wiki-welcome');
         const heading = element('h2');
         heading.append(element('span', '', '환영합니다!'), element('br'), element('span', '', '네무위키'), '입니다');
@@ -248,7 +265,10 @@ class NemuWiki {
             .map(([title, category, open]) => {
                 const details = element('details', 'wiki-group');
                 details.open = open;
-                details.append(element('summary', '', title));
+                const summary = element('summary', 'content title icon', title);
+                summary.classList.toggle('fold', !open);
+                details.addEventListener('toggle', () => summary.classList.toggle('fold', !details.open));
+                details.append(summary);
                 return {details, category};
             });
         get('content').append(notice, welcome, guide, ...destinations.map(item => item.details));
@@ -256,7 +276,7 @@ class NemuWiki {
         if (signal.aborted) return;
         for (const {details, category} of destinations) {
             const entries = category ? posts.filter(post => post.category === category) : posts;
-            const rows = category === '인물' ? this.gallery(entries) : this.postList(entries.slice(0, 5), true);
+            const rows = category === '인물' ? this.gallery(entries, signal) : this.postList(entries.slice(0, 5), true);
             details.append(entries.length ? rows : paragraph('문서가 없습니다.'));
             if (category === '대화' && entries.length > 5) details.append(link('더 보기', route({keyword: category, field: 'category'})));
             if (!category && entries.length > 5) details.append(link('더 보기', route({keyword: '*'})));
@@ -264,21 +284,53 @@ class NemuWiki {
         this.showCategories(posts.flatMap(post => post.board_name_arr ?? [post.board_name]));
     }
 
-    gallery(posts) {
-        const grid = element('div', 'content galery wiki-gallery');
-        for (const post of posts) {
-            const title = this.displayTitle(post);
-            const card = link('', route({post: post.id}), 'list__item wiki-card');
-            const thumbnail = image(post.thumbnail);
-            if (thumbnail) {
-                thumbnail.alt = '';
-                thumbnail.addEventListener('error', () => thumbnail.replaceWith(element('span', 'wiki-card-image', title.charAt(0))));
-                card.append(thumbnail);
-            } else card.append(element('span', 'wiki-card-image', title.charAt(0)));
-            card.append(element('span', 'list__item__title', title));
-            grid.append(card);
-        }
-        return grid;
+    gallery(posts, signal) {
+        const group = element('div');
+        const grid = element('div', 'content list galery');
+        const more = element('button', 'list__footer', '더 보기');
+        more.type = 'button';
+        const ordered = [...posts].sort((a, b) => (b.timestamp?.seconds ?? 0) - (a.timestamp?.seconds ?? 0));
+        let offset = 0;
+        const observer = new IntersectionObserver(entries => {
+            for (const entry of entries) {
+                if (!entry.isIntersecting) continue;
+                observer.unobserve(entry.target);
+                this.api.read(entry.target.dataset.post, signal).then(post => {
+                    if (!signal.aborted && post) this.showGalleryImage(entry.target, inlineThumbnail(post.contents));
+                }).catch(() => {});
+            }
+        }, {rootMargin: '160px'});
+        signal.addEventListener('abort', () => observer.disconnect(), {once: true});
+        const addPage = () => {
+            for (const post of ordered.slice(offset, offset + 25)) {
+                const title = this.displayTitle(post);
+                const card = element('div', 'list__item flex-vertical');
+                const picture = link('', route({post: post.id}), 'wiki-gallery-picture');
+                picture.setAttribute('aria-label', title);
+                picture.dataset.post = post.id;
+                picture.append(element('span', 'list__item__alt'));
+                const boards = post.board_name_arr?.join(' > ') || post.board_name || '';
+                const boardLink = link(boards, route({keyword: post.board_name ?? '', field: 'board_name_arr'}), 'list__item__board_name');
+                card.append(picture, boardLink, link(title, route({post: post.id}), 'list__item__title'));
+                grid.append(card);
+                if (!this.showGalleryImage(picture, post.thumbnail)) observer.observe(picture);
+            }
+            offset += 25;
+            more.hidden = offset >= ordered.length;
+        };
+        more.addEventListener('click', addPage);
+        group.append(grid, more);
+        addPage();
+        return group;
+    }
+
+    showGalleryImage(picture, address) {
+        const photo = galleryImage(address, failed => failed.replaceWith(element('span', 'list__item__alt')));
+        if (!photo) return false;
+        photo.alt = '';
+        photo.className = 'list__item__img';
+        picture.replaceChildren(photo);
+        return true;
     }
 
     postList(posts, withCategory = false) {
@@ -326,12 +378,8 @@ class NemuWiki {
     }
 
     async share() {
-        try {
-            await navigator.clipboard.writeText(location.href);
-            this.message('문서 주소를 복사했습니다.');
-        } catch {
-            this.message(location.href);
-        }
+        const params = new URLSearchParams({url: location.href, text: document.title + '\n#NEMUWIKI #네무위키\n'});
+        window.open('https://twitter.com/intent/tweet?' + params, '_blank', 'noopener,noreferrer');
     }
 }
 
