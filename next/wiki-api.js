@@ -9,9 +9,12 @@ export const localHost = ['127.0.0.1', 'localhost', '[::1]'].includes(globalThis
 
 const rpcRoutes = {
     health: () => ['nemuwiki_get_post', { post_id: '' }],
-    list: (query, offset) => ['nemuwiki_list_posts', { search_text: query, start_offset: offset }],
-    search: (query, offset, {category, board}) => ['nemuwiki_search_posts', {
-        search_text: query, start_offset: offset, category_filter: category, board_filter: board
+    list: (query, offset, sort) => ['nemuwiki_list_posts', {
+        search_text: query, start_offset: offset, ...(sort !== undefined && {sort_mode: sort})
+    }],
+    search: (query, offset, {category, board, sort}) => ['nemuwiki_search_posts', {
+        search_text: query, start_offset: offset, category_filter: category, board_filter: board,
+        ...(sort !== undefined && {sort_mode: sort})
     }],
     read: id => ['nemuwiki_get_post', { post_id: id }]
 };
@@ -42,24 +45,25 @@ export class WikiApi {
         return this.request('health', [], '/next/api/health', signal);
     }
 
-    list(query, offset, signal) {
-        return this.request('list', [query, offset], '/next/api/posts?' + new URLSearchParams({ q: query, offset }), signal);
+    list(query, offset, signal, {sort} = {}) {
+        const params = new URLSearchParams({q: query, offset, ...(sort !== undefined && {sort})});
+        return this.request('list', [query, offset, sort], '/next/api/posts?' + params, signal);
     }
 
-    async search(query, offset, signal, {category = '', board = ''} = {}) {
-        const filters = {category, board};
+    async search(query, offset, signal, {category = '', board = '', sort} = {}) {
+        const filters = {category, board, ...(sort !== undefined && {sort})};
         try {
             const result = await this.request('search', [query, offset, filters],
                 '/next/api/posts?' + new URLSearchParams({q: query, offset, ...filters}), signal);
             if ((!category && !board) || (result.filters?.category === category && result.filters?.board === board)) return result;
         } catch (error) {
             if (!(error instanceof RpcUnavailable)) throw error;
-            if (!category && !board) return this.list(query, offset, signal);
+            if (!category && !board) return this.list(query, offset, signal, {sort});
         }
         const matches = [];
         let cursor = 0;
         while (cursor !== null && matches.length <= offset + 25 && cursor < 2500) {
-            const page = await this.list(query, cursor, signal);
+            const page = await this.list(query, cursor, signal, {sort});
             if (board && page.posts.some(post => !Object.hasOwn(post, 'board_name'))) {
                 throw new RpcUnavailable('Board search requires the current search schema.');
             }

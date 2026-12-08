@@ -1,4 +1,4 @@
-import {WikiApi} from './wiki-api.js?_v=hosted4';
+import {WikiApi} from './wiki-api.js?_v=hosted5';
 import {DocumentView, element, galleryImage, inlineThumbnail, route} from './document-view.js?_v=7';
 import {WikiEditor} from './wiki-editor.js?_v=hosted4';
 
@@ -289,7 +289,7 @@ class NemuWiki {
         const grid = element('div', 'content list galery');
         const more = element('button', 'list__footer', '더 보기');
         more.type = 'button';
-        const ordered = [...posts].sort((a, b) => (b.timestamp?.seconds ?? 0) - (a.timestamp?.seconds ?? 0));
+
         let offset = 0;
         const observer = new IntersectionObserver(entries => {
             for (const entry of entries) {
@@ -302,7 +302,7 @@ class NemuWiki {
         }, {rootMargin: '160px'});
         signal.addEventListener('abort', () => observer.disconnect(), {once: true});
         const addPage = () => {
-            for (const post of ordered.slice(offset, offset + 25)) {
+            for (const post of posts.slice(offset, offset + 25)) {
                 const title = this.displayTitle(post);
                 const card = element('div', 'list__item flex-vertical');
                 const picture = link('', route({post: post.id}), 'wiki-gallery-picture');
@@ -316,7 +316,7 @@ class NemuWiki {
                 if (!this.showGalleryImage(picture, post.thumbnail)) observer.observe(picture);
             }
             offset += 25;
-            more.hidden = offset >= ordered.length;
+            more.hidden = offset >= posts.length;
         };
         more.addEventListener('click', addPage);
         group.append(grid, more);
