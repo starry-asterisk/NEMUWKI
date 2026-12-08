@@ -16,7 +16,7 @@ async function fetchImage(request,key) {
     if (Date.now() >= retryPrimaryAt) {
         try {
             const url = new URL('/next/api/media/' + key,primaryOrigin);
-            const primary = await fetch(url,{signal:AbortSignal.timeout(9500),credentials:'omit'});
+            const primary = await fetch(url,{signal:AbortSignal.timeout(3500),credentials:'omit'});
             if (primary.ok) {
                 const image = await primary.blob();
                 if (image.type.startsWith('image/')) {

@@ -1,4 +1,4 @@
-import { apiSettings, gatewayLimitReached } from './api-settings.js?_v=gateway1';
+import { apiSettings } from './api-settings.js?_v=tunnel1';
 
 const supabase = {
     origin: apiSettings.supabaseOrigin,
@@ -25,8 +25,7 @@ class RpcUnavailable extends Error {}
 export class WikiApi {
     constructor({
         mode = localHost ? 'primary-with-fallback' : apiSettings.mode,
-        gatewayOrigin = localHost ? null : apiSettings.gatewayOrigin,
-        primaryOrigin = localHost ? globalThis.location.origin : gatewayOrigin ?? apiSettings.primaryOrigin,
+        primaryOrigin = localHost ? globalThis.location.origin : apiSettings.primaryOrigin,
         onSourceChange = () => {},
         fetcher = globalThis.fetch.bind(globalThis),
         now = Date.now
@@ -36,7 +35,6 @@ export class WikiApi {
         }
         this.mode = mode;
         this.primaryOrigin = primaryOrigin;
-        this.usesGateway = Boolean(gatewayOrigin && primaryOrigin === gatewayOrigin);
         this.onSourceChange = onSourceChange;
         this.fetcher = fetcher;
         this.now = now;
@@ -100,7 +98,7 @@ export class WikiApi {
     }
 
     async readPrimary(path, operation, signal) {
-        const timeout = AbortSignal.timeout(this.usesGateway ? 8200 : 2200);
+        const timeout = AbortSignal.timeout(3500);
         const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
         let response;
         try {
@@ -112,7 +110,7 @@ export class WikiApi {
             if (timeout.aborted || error instanceof TypeError) throw new ApiUnavailable();
             throw error;
         }
-        if (response.status >= 500 || (this.usesGateway && gatewayLimitReached(response))) throw new ApiUnavailable();
+        if (response.status >= 500) throw new ApiUnavailable();
         if (response.status === 404 && operation === 'read') return null;
         if (!response.ok) throw new Error('Primary API HTTP ' + response.status);
         try {
