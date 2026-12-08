@@ -1,6 +1,6 @@
-import {WikiApi} from './wiki-api.js?_v=hosted5';
+import {WikiApi} from './wiki-api.js?_v=gateway1';
 import {DocumentView, element, galleryImage, inlineThumbnail, route} from './document-view.js?_v=7';
-import {WikiEditor} from './wiki-editor.js?_v=hosted4';
+import {WikiEditor} from './wiki-editor.js?_v=gateway1';
 
 const guideId = 'QFFrhNhkjXqDGnKXdiC8';
 const noticeId = 'ec3eLRr3DIkwnTCsezqC';
@@ -68,7 +68,7 @@ class NemuWiki {
     async restoreSession() {
         if (['127.0.0.1', 'localhost'].includes(location.hostname)) return;
         try {
-            await import('/js/firebase.js?_v=hosted4');
+            await import('/js/firebase.js?_v=gateway1');
             window.firebase.auth.check(user => {
                 this.setAccount(true);
                 this.editor.setUser(user);

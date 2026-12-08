@@ -1,4 +1,4 @@
-import {apiSettings} from '../next/api-settings.js?_v=hosted4';
+import {apiSettings,gatewayLimitReached} from '../next/api-settings.js?_v=gateway1';
 
 if (globalThis.isSecureContext && ['www.nemuwiki.com','nemuwiki.com'].includes(globalThis.location?.hostname) &&
     navigator.serviceWorker) {
@@ -40,14 +40,17 @@ export class HostedWikiClient {
         };
 
         if (this.settings.mode === 'primary-with-fallback' && this.now() >= this.retryPrimaryAt) {
-            const primary = new URL('/next/api/' + path,this.settings.primaryOrigin);
+            const gateway = this.settings.gatewayOrigin;
+            const primary = new URL('/next/api/' + path,gateway ?? this.settings.primaryOrigin);
+            const timeout = gateway ? (image ? 35000 : 22000) : (image ? 22000 : 7500);
             let response;
             try {
-                response = await this.fetcher(primary,{...options,signal:AbortSignal.timeout(image ? 22000 : 7500)});
+                response = await this.fetcher(primary,{...options,signal:AbortSignal.timeout(timeout)});
             } catch (error) {
                 if (!(error instanceof TypeError) && !['TimeoutError','AbortError'].includes(error.name)) throw error;
             }
-            if (response && ![500,502,503,504].includes(response.status) && !(image && response.status === 404)) {
+                        if (response && response.status < 500 && !(gateway && gatewayLimitReached(response)) &&
+                !(image && response.status === 404)) {
                 if (!response.ok) return this.readResponse(response);
                 try { return await this.readResponse(response); }
                 catch (error) {

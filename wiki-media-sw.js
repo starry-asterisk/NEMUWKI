@@ -1,5 +1,5 @@
 const storageOrigin = 'https://xnbsnrqffaseonxzwwfv.supabase.co';
-const primaryOrigin = 'https://rabbithole.tail7f3936.ts.net';
+const primaryOrigin = 'https://api.nemuwiki.com';
 const imagePath = /^\/storage\/v1\/object\/public\/wiki-media\/([a-f0-9]{64}\.(png|jpg|gif|webp|avif))$/;
 let retryPrimaryAt = 0;
 
@@ -16,7 +16,7 @@ async function fetchImage(request,key) {
     if (Date.now() >= retryPrimaryAt) {
         try {
             const url = new URL('/next/api/media/' + key,primaryOrigin);
-            const primary = await fetch(url,{signal:AbortSignal.timeout(2600),credentials:'omit'});
+            const primary = await fetch(url,{signal:AbortSignal.timeout(9500),credentials:'omit'});
             if (primary.ok) {
                 const image = await primary.blob();
                 if (image.type.startsWith('image/')) {

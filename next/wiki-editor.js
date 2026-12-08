@@ -1,4 +1,4 @@
-import {HostedWikiClient} from '/js/wiki-backend.js?_v=hosted4';
+import {HostedWikiClient} from '/js/wiki-backend.js?_v=gateway1';
 import {element, route} from './document-view.js?_v=7';
 
 const blockLabels = {
