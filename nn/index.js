@@ -46,7 +46,7 @@ window.onload = () => {
     let last_t = 0, t, degree;
     [
         {
-            url: 'https://i.imgur.com/wnNqR6K.jpeg',
+            url: 'https://xnbsnrqffaseonxzwwfv.supabase.co/storage/v1/object/public/wiki-media/74cedac8187bd892957c8814ebb303ab646893aab73f7edf0bbf7596a69e0194.jpg',
             name: '리마시나',
             age: '불명',
             gender: 'F',

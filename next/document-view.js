@@ -47,7 +47,9 @@ export function image(input) {
         url = urlFor('https://i.imgur.com' + url.pathname + (url.pathname.includes('.') ? '' : '.png'));
     }
     if (url?.protocol === 'http:' && imageHosts.has(url.host)) url.protocol = 'https:';
-    if (url?.protocol !== 'https:' || !imageHosts.has(url.host)) return null;
+    const managed = url?.origin === 'https://xnbsnrqffaseonxzwwfv.supabase.co' &&
+        /^\/storage\/v1\/object\/public\/wiki-media\/[a-f0-9]{64}\.(png|jpg|gif|webp|avif)$/.test(url.pathname);
+    if (url?.protocol !== 'https:' || (!managed && !imageHosts.has(url.host))) return null;
     const node = element('img');
     node.src = url.href;
     node.alt = '문서 이미지';

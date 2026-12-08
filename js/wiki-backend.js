@@ -1,4 +1,9 @@
-import {apiSettings} from '../next/api-settings.js?_v=hosted3';
+import {apiSettings} from '../next/api-settings.js?_v=hosted4';
+
+if (globalThis.isSecureContext && ['www.nemuwiki.com','nemuwiki.com'].includes(globalThis.location?.hostname) &&
+    navigator.serviceWorker) {
+    navigator.serviceWorker.register('/wiki-media-sw.js').catch(() => {});
+}
 
 export class WikiApiError extends Error {
     constructor(status, detail) {
@@ -21,26 +26,28 @@ export class HostedWikiClient {
     }
 
     async request(path, {method = 'GET',body,user = this.getUser()} = {}) {
+        const image = body instanceof Blob;
         const token = user ? await user.getIdToken() : null;
         const options = {
             method, cache:'no-store', credentials:'omit',
             headers:{
                 ...(token && {'X-Firebase-Authorization':'Bearer ' + token}),
                 ...(method !== 'GET' && {'X-Wiki-Request-Id':crypto.randomUUID()}),
-                ...(body !== undefined && {'Content-Type':'application/json'})
+                ...(image && {'X-Wiki-Upload-Time':String(this.now())}),
+                ...(body !== undefined && {'Content-Type':image ? body.type || 'application/octet-stream' : 'application/json'})
             },
-            ...(body !== undefined && {body:JSON.stringify(body)})
+            ...(body !== undefined && {body:image ? body : JSON.stringify(body)})
         };
 
         if (this.settings.mode === 'primary-with-fallback' && this.now() >= this.retryPrimaryAt) {
             const primary = new URL('/next/api/' + path,this.settings.primaryOrigin);
             let response;
             try {
-                response = await this.fetcher(primary,{...options,signal:AbortSignal.timeout(7500)});
+                response = await this.fetcher(primary,{...options,signal:AbortSignal.timeout(image ? 22000 : 7500)});
             } catch (error) {
                 if (!(error instanceof TypeError) && !['TimeoutError','AbortError'].includes(error.name)) throw error;
             }
-            if (response && ![500,502,503,504].includes(response.status)) {
+            if (response && ![500,502,503,504].includes(response.status) && !(image && response.status === 404)) {
                 if (!response.ok) return this.readResponse(response);
                 try { return await this.readResponse(response); }
                 catch (error) {
@@ -53,7 +60,7 @@ export class HostedWikiClient {
 
         const cloud = new URL('/functions/v1/wiki/api/' + path,this.settings.supabaseOrigin);
         const response = await this.fetcher(cloud,{
-            ...options,signal:AbortSignal.timeout(18000),
+            ...options,signal:AbortSignal.timeout(image ? 22000 : 18000),
             headers:{...options.headers,apikey:this.settings.supabaseKey}
         });
         return this.readResponse(response);
@@ -65,6 +72,11 @@ export class HostedWikiClient {
             throw new WikiApiError(response.status,failure?.error);
         }
         return response.json();
+    }
+
+    async uploadImage(file) {
+        if (this.waitForSession) await this.waitForSession();
+        return this.request('media',{method:'POST',body:file});
     }
 
     async call(op, group, options) {
@@ -162,6 +174,7 @@ export class LegacyWikiData {
             getStaticUrl:fileName=>'https://storage.googleapis.com/nemuwiki-f3a72.appspot.com/' + fileName
         };
         this.resources = {
+            upload:file=>client.uploadImage(file),
             all:async () => {
                 const user = client.getUser();
                 if (!user) return rowsSnapshot();

@@ -89,13 +89,13 @@ window.modifyRecord = function (doc_id, task, data, isTemplate) {
             move(`./form?post=${doc_id}`);
             break;
         case 'deletehash':
-            if (!Notify.confirm('정말로 삭제 하시겠습니까?')) return;
+            if (!Notify.confirm('보관함에서 이 이미지를 제거할까요?')) return;
             deleteImgurImg(doc_id, data.deletehash, data.link).then(result => {
                 if (result.status === 200) {
                     Notify.alert('삭제가 완료 되었습니다.');
                     app_article.showTab('resource');
                 } else {
-                    Notify.alert('Imgur사이트 파일 삭제에 실패했습니다.');
+                    Notify.alert('이미지를 보관함에서 제거하지 못했습니다.');
                 }
             }).catch(firebaseErrorHandler);
             break;

@@ -1,7 +1,7 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js';
 import {getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged,createUserWithEmailAndPassword,
     sendPasswordResetEmail,sendEmailVerification} from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js';
-import {HostedWikiClient,LegacyWikiData} from '/js/wiki-backend.js?_v=hosted3';
+import {HostedWikiClient,LegacyWikiData} from '/js/wiki-backend.js?_v=hosted4';
 
 const app = initializeApp({
     apiKey:'AIzaSyBm2NkGGMEo_TN0u7VRgNhZmTvflJlfOzY',

@@ -382,9 +382,10 @@ function parseUrl(full_url) {
 }
 
 function imgurThumb(url, size = 'm') {
+    if (!/^https?:\/\/i\.imgur\.com\//i.test(url)) return url;
     let fullName = url.split('/').pop();
     let [name, extension] = fullName.split('.');
-    if (extension.toLowerCase() === 'png') return url;
+    if (!extension || extension.toLowerCase() === 'png') return url;
     return `https://i.imgur.com/${name}${size}.${extension}`;
 }
 
@@ -418,37 +419,16 @@ function focusSearch() {
 
 async function uploadByImgur(file) {
     loading(0);
-    let bodyData = new FormData();
-    bodyData.append("image", file);
-    loading(0.1);
-    const response = await fetch('https://api.imgur.com/3/image', {
-        method: "POST",
-        headers: {
-            Authorization: 'Client-ID cfb9241edbf292e',
-            Accept: 'application/json',
-        },
-        body: bodyData,
-    });
-    loading(0.7);
-    let result = await response.json();
-    loading(0.9);
-    if (result.status === 200) firebase.resources.regist(result.data).catch(dev.error);
-    loading(1);
-    return result;
+    try {
+        return {status:200,data:await firebase.resources.upload(file)};
+    } catch (error) {
+        return {status:error.status ?? 503,data:null};
+    } finally { loading(1); }
 }
 
-
-async function deleteImgurImg(id, deleteHash, url) {
-    const response = await fetch(`https://api.imgur.com/3/image/${deleteHash}`, {
-        method: 'DELETE',
-        headers: {
-            Authorization: 'Client-ID cfb9241edbf292e',
-            Accept: 'application/json'
-        }
-    })
-    let result = await response.json();
-    if (result.status === 200) firebase.resources.delete(id, deleteHash, url).catch(dev.error);
-    return result;
+async function deleteImgurImg(id) {
+    await firebase.resources.delete(id);
+    return {status:200};
 }
 
 function getYoutubeId(url) {

@@ -1,5 +1,5 @@
-import {HostedWikiClient} from '/js/wiki-backend.js?_v=hosted3';
-import {element, route} from './document-view.js?_v=6';
+import {HostedWikiClient} from '/js/wiki-backend.js?_v=hosted4';
+import {element, route} from './document-view.js?_v=7';
 
 const blockLabels = {
     textbox: '텍스트', title: '문단 제목', table: '표', image: '이미지', youtube: 'YouTube',
@@ -49,6 +49,7 @@ export class WikiEditor {
         this.renderer = renderer;
         this.hosted = new HostedWikiClient(() => this.user);
         this.onSaved = onSaved;
+        this.imageUploads = 0;
         this.dialog = get('post-editor');
         this.form = get('post-form');
         this.status = get('editor-status');
@@ -231,6 +232,25 @@ export class WikiEditor {
             }
             case 'image': {
                 const input = field(box, '이미지 주소', value?.src ?? value);
+                const upload = field(box, '이미지 파일', '', 'file');
+                upload.accept = 'image/png,image/jpeg,image/gif,image/webp,image/avif';
+                upload.addEventListener('change', async () => {
+                    const file = upload.files[0];
+                    if (!file) return;
+                    this.imageUploads++;
+                    upload.disabled = this.saveButton.disabled = true;
+                    this.status.textContent = '이미지를 업로드하는 중입니다.';
+                    try {
+                        input.value = (await this.hosted.uploadImage(file)).link;
+                        this.status.textContent = '이미지를 업로드했습니다.';
+                    } catch {
+                        this.status.textContent = '이미지 업로드에 실패했습니다.';
+                    } finally {
+                        upload.disabled = false;
+                        this.saveButton.disabled = --this.imageUploads > 0;
+                        upload.value = '';
+                    }
+                });
                 const hidden = field(box, '이미지 숨김', value?.hidden, 'checkbox');
                 return () => ({src: input.value.trim(), hidden: hidden.checked});
             }

@@ -1,5 +1,3 @@
-const IMGUR_CLIENT_ID = 'cfb9241edbf292e';
-
 function openImageSelector(callback) {
     imageCallbackFn = callback;
     selectedImageUrl = null;
@@ -19,57 +17,13 @@ function closeImageSelector() {
 async function uploadByImgur(file) {
     try {
         imageUploadStatus.textContent = '업로드 중...';
-        const bodyData = new FormData();
-        bodyData.append('image', file);
-
-        const response = await fetch('https://api.imgur.com/3/image', {
-            method: 'POST',
-            headers: {
-                Authorization: `Client-ID ${IMGUR_CLIENT_ID}`,
-                Accept: 'application/json',
-            },
-            body: bodyData,
-        });
-
-        const result = await response.json();
-
-        if (result.status === 200) {
-            imageUploadStatus.textContent = '✓ 업로드 완료';
-            // register in Firebase resources
-            if (window.chatFb && window.chatFb.resources) {
-                try {
-                    await window.chatFb.resources.regist(result.data);
-                } catch (e) {
-                    console.warn('Firebase resource registration failed:', e);
-                }
-            }
-            selectImage(result.data.link);
-            return result.data.link;
-        } else {
-            imageUploadStatus.textContent = '❌ 업로드 실패';
-            return null;
-        }
-    } catch (error) {
-        console.error('Upload error:', error);
+        const data = await window.chatFb.resources.upload(file);
+        imageUploadStatus.textContent = '✓ 업로드 완료';
+        selectImage(data.link);
+        return data.link;
+    } catch {
         imageUploadStatus.textContent = '❌ 업로드 실패';
         return null;
-    }
-}
-
-async function deleteImgurImg(deleteHash) {
-    try {
-        const response = await fetch(`https://api.imgur.com/3/image/${deleteHash}`, {
-            method: 'DELETE',
-            headers: {
-                Authorization: `Client-ID ${IMGUR_CLIENT_ID}`,
-                Accept: 'application/json'
-            }
-        });
-        const result = await response.json();
-        return result.status === 200;
-    } catch (error) {
-        console.error('Delete error:', error);
-        return false;
     }
 }
 
