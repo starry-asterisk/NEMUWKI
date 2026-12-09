@@ -1,8 +1,8 @@
 import {GoTrueClient} from 'https://cdn.jsdelivr.net/npm/@supabase/auth-js@2.89.0/+esm';
 import {legacyAuth} from './firebase-browser-session.js';
-import {exchangeFirebaseSession,wikiUser} from './supabase-auth.js';
-import {HostedWikiClient} from './wiki-backend.js?_v=auth1';
-import {apiSettings} from '../next/api-settings.js?_v=auth1';
+import {exchangeFirebaseSession,wikiUser} from './supabase-auth.js?_v=auth3';
+import {HostedWikiClient} from './wiki-backend.js?_v=auth3';
+import {apiSettings} from '../next/api-settings.js?_v=auth3';
 
 const button = document.getElementById('verify-transfer');
 const status = document.getElementById('transfer-status');

@@ -1,9 +1,8 @@
-import {HostedWikiClient,LegacyWikiData} from '/js/wiki-backend.js?_v=auth1';
-import {apiSettings} from '/next/api-settings.js?_v=auth2';
-import {WikiAuth} from '/js/supabase-auth.js';
+import {HostedWikiClient,LegacyWikiData} from '/js/wiki-backend.js?_v=auth3';
+import {WikiAuth} from '/js/supabase-auth.js?_v=auth3';
 
 const loadFirebase = () => import('/js/firebase-browser-session.js');
-const auth = new WikiAuth(loadFirebase,{transfersEnabled:apiSettings.authMode === 'supabase'});
+const auth = new WikiAuth(loadFirebase);
 const client = new HostedWikiClient(() => auth.user,() => auth.ready);
 const fb = new LegacyWikiData(client);
 let unsubscribe;

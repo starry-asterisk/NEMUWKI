@@ -1,5 +1,5 @@
-import {authClient,authError,wikiUser} from './supabase-auth.js';
-import {HostedWikiClient} from './wiki-backend.js?_v=auth1';
+import {authClient,authError,wikiUser} from './supabase-auth.js?_v=auth3';
+import {HostedWikiClient} from './wiki-backend.js?_v=auth3';
 
 const status = document.getElementById('status');
 const form = document.getElementById('password-form');

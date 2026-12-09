@@ -1,6 +1,6 @@
-import {WikiApi} from './wiki-api.js?_v=tunnel1';
+import {WikiApi} from './wiki-api.js?_v=auth3';
 import {DocumentView, element, galleryImage, inlineThumbnail, route} from './document-view.js?_v=7';
-import {WikiEditor} from './wiki-editor.js?_v=auth1';
+import {WikiEditor} from './wiki-editor.js?_v=auth3';
 
 const guideId = 'QFFrhNhkjXqDGnKXdiC8';
 const noticeId = 'ec3eLRr3DIkwnTCsezqC';
@@ -66,9 +66,9 @@ class NemuWiki {
     }
 
     async restoreSession() {
-        if (['127.0.0.1', 'localhost'].includes(location.hostname)) return;
+        if (['127.0.0.1', 'localhost'].includes(location.hostname)) return this.setAccount(false);
         try {
-            await import('/js/firebase.js?_v=auth2');
+            await import('/js/firebase.js?_v=auth3');
             window.firebase.auth.check(user => {
                 this.setAccount(true);
                 this.editor.setUser(user);
@@ -84,9 +84,11 @@ class NemuWiki {
     setAccount(signedIn = this.signedIn) {
         this.signedIn = signedIn;
         const account = get('account');
-        const label = signedIn ? '내 프로필' : '로그인';
+        const pending = signedIn === undefined;
+        const label = pending ? '로그인 확인 중' : signedIn ? '내 프로필' : '로그인';
         account.className = 'text account-link';
-        account.href = signedIn ? '/profile' : '/login?' + new URLSearchParams({callbackUrl: location.pathname + location.search});
+        if (pending) account.removeAttribute('href');
+        else account.href = signedIn ? '/profile' : '/login?' + new URLSearchParams({callbackUrl: location.pathname + location.search});
         account.title = label;
         account.textContent = label;
         account.setAttribute('aria-label', label);

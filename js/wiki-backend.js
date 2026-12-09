@@ -1,4 +1,4 @@
-import {apiSettings} from '../next/api-settings.js?_v=auth1';
+import {apiSettings} from '../next/api-settings.js?_v=auth3';
 
 if (globalThis.isSecureContext && ['www.nemuwiki.com','nemuwiki.com'].includes(globalThis.location?.hostname) &&
     navigator.serviceWorker) {
@@ -27,11 +27,12 @@ export class HostedWikiClient {
 
     async request(path, {method = 'GET',body,user = this.getUser()} = {}) {
         const image = body instanceof Blob;
+        if (user && user.provider !== 'supabase') throw new WikiApiError(401,'authentication_required');
         const token = user ? await user.getIdToken() : null;
         const options = {
             method, cache:'no-store', credentials:'omit',
             headers:{
-                ...(token && {[user.provider === 'supabase' ? 'X-Wiki-Authorization' : 'X-Firebase-Authorization']:'Bearer ' + token}),
+                ...(token && {'X-Wiki-Authorization':'Bearer ' + token}),
                 ...(method !== 'GET' && {'X-Wiki-Request-Id':crypto.randomUUID()}),
                 ...(image && {'X-Wiki-Upload-Time':String(this.now())}),
                 ...(body !== undefined && {'Content-Type':image ? body.type || 'application/octet-stream' : 'application/json'})

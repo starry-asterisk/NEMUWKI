@@ -1,4 +1,4 @@
-import { apiSettings } from './api-settings.js?_v=tunnel1';
+import { apiSettings } from './api-settings.js?_v=auth3';
 
 const supabase = {
     origin: apiSettings.supabaseOrigin,
