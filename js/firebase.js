@@ -1,5 +1,5 @@
 import {HostedWikiClient,LegacyWikiData} from '/js/wiki-backend.js?_v=auth3';
-import {WikiAuth} from '/js/supabase-auth.js?_v=auth3';
+import {WikiAuth} from '/js/supabase-auth.js?_v=auth4';
 
 const loadFirebase = () => import('/js/firebase-browser-session.js');
 const auth = new WikiAuth(loadFirebase);

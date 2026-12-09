@@ -49,8 +49,9 @@ export function wikiUser(user) {
     };
 }
 
-async function request(operation,header,token,body) {
-    const result = await fetch(apiSettings.supabaseOrigin + '/functions/v1/wiki-session/' + operation,{
+async function request(operation,header,token,body,recordProgress = false) {
+    const query = recordProgress ? '?recordProgress=1' : '';
+    const result = await fetch(apiSettings.supabaseOrigin + '/functions/v1/wiki-session/' + operation + query,{
         method:'POST',headers:{apikey:apiSettings.supabaseKey,[header]:'Bearer ' + token,
             ...(body && {'Content-Type':'application/json'})},
         ...(body && {body:JSON.stringify(body)}),
@@ -67,8 +68,8 @@ async function request(operation,header,token,body) {
     return result.json();
 }
 
-export async function exchangeFirebaseSession(user) {
-    return request('bridge','X-Firebase-Authorization',await user.getIdToken());
+export async function exchangeFirebaseSession(user,{recordProgress = false} = {}) {
+    return request('bridge','X-Firebase-Authorization',await user.getIdToken(),undefined,recordProgress);
 }
 
 export class WikiAuth {
@@ -149,7 +150,7 @@ export class WikiAuth {
                 this.publish(null);
                 return;
             }
-            const session = await exchangeFirebaseSession(existing);
+            const session = await exchangeFirebaseSession(existing,{recordProgress:true});
             const {data:latest,error:latestError} = await authClient.getSession();
             authError(latestError);
             if (latest.session) {
