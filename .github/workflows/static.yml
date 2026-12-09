@@ -47,9 +47,6 @@ jobs:
           fi
       - name: Setup Pages
         uses: actions/configure-pages@v5
-      - name: Exclude development sources from Pages
-        run: |
-          rm -rf _OLD_ _src_ BUILDER build.bat
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

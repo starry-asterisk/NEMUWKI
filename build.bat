@@ -1,2 +1,0 @@
-CD BUILDER
-./build.bat
