@@ -116,19 +116,3 @@
     background-color: var(--blue-gray-200);
     box-shadow: 0px 4px 10px rgba(0, 0, 0, 0.2), 0px 4px 20px rgba(0, 0, 0, 0.1);
 }
-
-.setting__handoff {
-    gap: var(--spacing-small);
-    min-height: auto;
-    padding: var(--spacing-medium);
-    text-align: left;
-}
-
-.setting__handoff progress {
-    width: 100%;
-    accent-color: var(--clr-primary-base);
-}
-
-.setting__handoff > button {
-    align-self: flex-start;
-}
