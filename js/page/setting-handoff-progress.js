@@ -6,8 +6,9 @@ const dateFormat = new Intl.DateTimeFormat('ko-KR', {
 });
 
 export function createHandoffProgress(user) {
-    const panel = document.createElement('section');
+    const panel = document.createElement('div');
     panel.className = 'setting__wrap setting__handoff';
+    panel.setAttribute('role', 'region');
     panel.setAttribute('aria-labelledby', 'handoff-progress-title');
 
     const heading = document.createElement('h2');
