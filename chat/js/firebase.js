@@ -1,4 +1,4 @@
-import '/js/firebase.js?_v=auth1';
+import '/js/firebase.js?_v=auth2';
 import {WikiTimestamp} from '/js/wiki-backend.js?_v=auth1';
 import {makeChatBackend} from './chat-firebase.js?_v=hosted4';
 

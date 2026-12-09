@@ -68,7 +68,7 @@ class NemuWiki {
     async restoreSession() {
         if (['127.0.0.1', 'localhost'].includes(location.hostname)) return;
         try {
-            await import('/js/firebase.js?_v=auth1');
+            await import('/js/firebase.js?_v=auth2');
             window.firebase.auth.check(user => {
                 this.setAccount(true);
                 this.editor.setUser(user);
