@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; connect-src 'self' https://api.nemuwiki.com https://xnbsnrqffaseonxzwwfv.supabase.co; style-src 'self'; object-src 'none'; base-uri 'none'">
+    <title>네무위키 계정</title>
+    <link rel="stylesheet" href="/css/default.css">
+    <script type="module" src="/js/auth-return.js"></script>
+</head>
+<body>
+    <main>
+        <h1>네무위키 계정</h1>
+        <p id="status" role="status">인증 링크를 확인하고 있습니다.</p>
+        <form id="password-form" hidden>
+            <label for="password">새 비밀번호</label>
+            <input id="password" type="password" autocomplete="new-password" minlength="6" required>
+            <button type="submit">비밀번호 변경</button>
+        </form>
+        <p><a href="/login.html">로그인 페이지</a></p>
+        <p><a href="/">위키 홈</a></p>
+    </main>
+</body>
+</html>

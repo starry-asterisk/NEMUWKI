@@ -1,26 +1,29 @@
-import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js';
-import {getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged,createUserWithEmailAndPassword,
+import {legacyAuth as auth} from './firebase-browser-session.js';
+import {signInWithEmailAndPassword,signOut,onAuthStateChanged,createUserWithEmailAndPassword,
     sendPasswordResetEmail,sendEmailVerification} from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js';
-import {HostedWikiClient,LegacyWikiData} from '/js/wiki-backend.js?_v=tunnel1';
+import {HostedWikiClient,LegacyWikiData} from '/js/wiki-backend.js?_v=auth1';
+import {apiSettings} from '/next/api-settings.js?_v=auth1';
 
-const app = initializeApp({
-    apiKey:'AIzaSyBm2NkGGMEo_TN0u7VRgNhZmTvflJlfOzY',
-    authDomain:'nemuwiki-f3a72.firebaseapp.com',
-    projectId:'nemuwiki-f3a72',
-    appId:'1:125964020971:web:63803427ae9165e43e22ae'
-});
-const auth = getAuth(app);
-const client = new HostedWikiClient(() => auth.currentUser, () => auth.authStateReady());
+const migrated = apiSettings.authMode === 'supabase' ? new (await import('/js/supabase-auth.js')).WikiAuth(auth,signOut) : null;
+const client = new HostedWikiClient(() => migrated ? migrated.user : auth.currentUser,
+    () => migrated ? migrated.ready : auth.authStateReady());
 const fb = new LegacyWikiData(client);
 let unsubscribe;
 const watchAuth = callback => {
     unsubscribe?.();
-    unsubscribe = onAuthStateChanged(auth,callback);
+    unsubscribe = migrated ? migrated.watch(callback) : onAuthStateChanged(auth,callback);
 };
 
 Object.assign(fb.auth,{
-    login:(email,password) => signInWithEmailAndPassword(auth,email,password),
-    logout:() => signOut(auth),
+    async login(email,password) {
+        if (!migrated) return signInWithEmailAndPassword(auth,email,password);
+        const user = await migrated.login(email,password);
+        if (user && !user.migrated && !(await client.call('read','users',{id:user.uid}))) {
+            await client.call('provision','users');
+        }
+        return user;
+    },
+    logout:() => migrated ? migrated.logout() : signOut(auth),
     check:(signedIn,signedOut) => watchAuth(user => user ? signedIn(user) : signedOut()),
     checkAdmin:callback => watchAuth(async user => {
         if (!user) return callback(false,user);
@@ -32,12 +35,17 @@ Object.assign(fb.auth,{
         }
     }),
     async signup(email,password) {
+        if (migrated) {
+            const user = await migrated.signup(email,password);
+            if (migrated.user?.uid === user?.uid && user) await client.call('provision','users');
+            return user;
+        }
         const {user} = await createUserWithEmailAndPassword(auth,email,password);
         await client.call('provision','users');
         return user;
     },
-    getAuth:() => auth.currentUser,
-    sendPasswordResetEmail:email => sendPasswordResetEmail(auth,email),
-    sendEmailVerification:() => sendEmailVerification(auth.currentUser)
+    getAuth:() => migrated ? migrated.user : auth.currentUser,
+    sendPasswordResetEmail:email => migrated ? migrated.sendPasswordResetEmail(email) : sendPasswordResetEmail(auth,email),
+    sendEmailVerification:() => migrated ? migrated.sendEmailVerification() : sendEmailVerification(auth.currentUser)
 });
 window.firebase = fb;

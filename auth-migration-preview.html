@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.gstatic.com https://cdn.jsdelivr.net; connect-src 'self' https://api.nemuwiki.com https://xnbsnrqffaseonxzwwfv.supabase.co https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; style-src 'self'; object-src 'none'; base-uri 'none'">
+    <title>네무위키 로그인 인계 확인</title>
+    <link rel="stylesheet" href="/css/default.css">
+    <script type="module" src="/js/auth-migration-preview.js"></script>
+</head>
+<body>
+    <main>
+        <h1>네무위키 로그인 인계 확인</h1>
+        <p>이 브라우저의 기존 로그인으로 같은 위키 프로필에 접속할 수 있는지 확인합니다.</p>
+        <button type="button" id="verify-transfer">로그인 인계 확인</button>
+        <p id="transfer-status" role="status"></p>
+        <p><a href="/next/">위키로 돌아가기</a></p>
+    </main>
+</body>
+</html>
