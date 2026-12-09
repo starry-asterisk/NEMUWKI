@@ -3,14 +3,28 @@ import {HostedWikiClient} from './wiki-backend.js?_v=auth1';
 
 const status = document.getElementById('status');
 const form = document.getElementById('password-form');
+const confirmLink = document.getElementById('confirm-link');
 const query = new URLSearchParams(location.search);
 const code = query.get('code');
+const tokenHash = query.get('token_hash');
 const flow = query.get('flow');
 history.replaceState(null,'',location.pathname);
 
 try {
-    if (!code || !['signup','recovery'].includes(flow)) throw new Error('Invalid authentication link');
-    const {data,error} = await authClient.exchangeCodeForSession(code);
+    if ((!code && !tokenHash) || !['signup','recovery'].includes(flow)) throw new Error('Invalid authentication link');
+    if (tokenHash) {
+        const signup = flow === 'signup';
+        status.textContent = signup ? '이메일 인증을 완료해 주세요.' : '비밀번호 재설정을 계속해 주세요.';
+        confirmLink.textContent = signup ? '이메일 인증' : '비밀번호 재설정';
+        confirmLink.hidden = false;
+        // Wait for a person to open the link so that mail scanners cannot use the code.
+        await new Promise(resolve => confirmLink.addEventListener('click',resolve,{once:true}));
+        confirmLink.hidden = true;
+        status.textContent = '인증 링크를 확인하고 있습니다.';
+    }
+    const {data,error} = tokenHash
+        ? await authClient.verifyOtp({token_hash:tokenHash,type:flow === 'signup' ? 'email' : 'recovery'})
+        : await authClient.exchangeCodeForSession(code);
     authError(error);
     if (!data.session?.user) throw new Error('Missing authentication session');
 
@@ -41,5 +55,5 @@ try {
         });
     }
 } catch {
-    status.textContent = '인증 링크를 확인하지 못했습니다. 같은 브라우저에서 링크를 다시 요청해 주세요.';
+    status.textContent = '인증 링크를 확인하지 못했습니다. 새 링크를 요청해 주세요.';
 }

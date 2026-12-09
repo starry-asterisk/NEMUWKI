@@ -65,9 +65,10 @@ export async function exchangeFirebaseSession(user) {
 }
 
 export class WikiAuth {
-    constructor(legacyAuth,signOutFirebase) {
-        this.legacyAuth = legacyAuth;
-        this.signOutFirebase = signOutFirebase;
+    constructor(loadFirebase,{transfersEnabled = true} = {}) {
+        this.loadFirebase = loadFirebase;
+        this.transfersEnabled = transfersEnabled;
+        this.firebase = null;
         this.user = null;
         this.observers = new Set();
         authClient.onAuthStateChange((event,session) => {
@@ -95,11 +96,15 @@ export class WikiAuth {
         } catch { /* Give the existing browser session a chance to recover. */ }
 
         if (storageHas(retiredFirebaseKey)) return;
-        try {await this.legacyAuth.authStateReady();}
-        catch {return;}
-        const firebaseUser = this.legacyAuth.currentUser;
+        try {
+            this.firebase = await this.loadFirebase();
+            await this.firebase.legacyAuth.authStateReady();
+        } catch {return;}
+        const {legacyAuth,signOut} = this.firebase;
+        const firebaseUser = legacyAuth.currentUser;
         if (!firebaseUser) return;
         this.publish(firebaseUser);
+        if (!this.transfersEnabled) return;
 
         const exchange = async () => {
             const {data:current} = await authClient.getSession();
@@ -107,15 +112,15 @@ export class WikiAuth {
                 this.publish(wikiUser(current.session.user));
                 return;
             }
-            if (storageHas(retiredFirebaseKey) || this.legacyAuth.currentUser?.uid !== firebaseUser.uid) return;
+            if (storageHas(retiredFirebaseKey) || legacyAuth.currentUser?.uid !== firebaseUser.uid) return;
             const session = await exchangeFirebaseSession(firebaseUser);
-            if (storageHas(retiredFirebaseKey) || this.legacyAuth.currentUser?.uid !== firebaseUser.uid) return;
+            if (storageHas(retiredFirebaseKey) || legacyAuth.currentUser?.uid !== firebaseUser.uid) return;
             const {data,error} = await authClient.setSession(session);
             authError(error);
             if (!data.session) throw new Error('Missing migrated session');
             this.publish(wikiUser(data.session.user));
             markFirebaseRetired();
-            await this.signOutFirebase(this.legacyAuth).catch(() => {});
+            await signOut(legacyAuth).catch(() => {});
         };
 
         const migration = navigator.locks ? navigator.locks.request('nemuwiki-auth-transfer',exchange) : exchange();
@@ -123,17 +128,25 @@ export class WikiAuth {
     }
 
     watch(callback) {
-        this.observers.add(callback);
-        this.ready.then(() => {if (this.observers.has(callback)) callback(this.user);});
-        return () => this.observers.delete(callback);
+        let subscribed = true;
+        this.ready.then(() => {
+            if (!subscribed) return;
+            this.observers.add(callback);
+            callback(this.user);
+        });
+        return () => {
+            subscribed = false;
+            this.observers.delete(callback);
+        };
     }
 
     async login(email,password) {
+        await this.ready;
         const {data,error} = await authClient.signInWithPassword({email,password});
         authError(error);
         markFirebaseRetired();
         this.publish(wikiUser(data.user));
-        await this.signOutFirebase(this.legacyAuth).catch(() => {});
+        await this.firebase?.signOut(this.firebase.legacyAuth).catch(() => {});
         return this.user;
     }
 
@@ -144,13 +157,15 @@ export class WikiAuth {
             markFirebaseRetired();
             this.publish(wikiUser(data.user));
         }
-        return wikiUser(data.user);
+        const user = wikiUser(data.user);
+        return user && {...user,emailVerificationPending:!data.session};
     }
 
     async logout() {
+        await this.ready;
         markFirebaseRetired();
         const {error} = await authClient.signOut({scope:'local'});
-        await this.signOutFirebase(this.legacyAuth);
+        await this.firebase?.signOut(this.firebase.legacyAuth);
         authError(error);
         this.publish(null);
     }

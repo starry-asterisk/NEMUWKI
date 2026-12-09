@@ -1,5 +1,7 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js';
-import {getAuth} from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js';
+import {getAuth,signOut} from 'https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js';
+
+export {signOut};
 
 const app = initializeApp({
     apiKey:'AIzaSyBm2NkGGMEo_TN0u7VRgNhZmTvflJlfOzY',

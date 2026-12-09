@@ -1,5 +1,5 @@
 import '/js/firebase.js?_v=auth1';
-import {WikiTimestamp} from '/js/wiki-backend.js?_v=hosted4';
+import {WikiTimestamp} from '/js/wiki-backend.js?_v=auth1';
 import {makeChatBackend} from './chat-firebase.js?_v=hosted4';
 
 const fb = window.firebase;
